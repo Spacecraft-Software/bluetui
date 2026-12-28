@@ -61,43 +61,20 @@ This will produce an executable file at `target/release/bluetui` that you can co
 
 ## 🪄 Usage
 
-### Global
+```
+$ bluetui
+```
 
-`Tab` or `l`: Scroll down between different sections.
+You can run `bluetui` with options:
 
-`shift+Tab` or `h`: Scroll up between different sections.
-
-`j` or `Down` : Scroll down.
-
-`k` or `Up`: Scroll up.
-
-`s`: Start/Stop scanning.
-
-`ctrl+c` or `q`: Quit the app. (Note: `<Esc>` can also quit if `esc_quit = true` is set in config)
-
-### Adapters
-
-`p`: Enable/Disable the pairing.
-
-`o`: Power on/off the adapter.
-
-`d`: Enable/Disable the discovery.
-
-### Paired devices
-
-`u`: Unpair the device.
-
-`Space or Enter`: Connect/Disconnect the device.
-
-`t`: Trust/Untrust the device.
-
-`f`: Favorite/Unfavorite the device.
-
-`e`: Rename the device.
-
-### New devices
-
-`Space or Enter`: Pair the device.
+```
+$ bluetui --help
+Options:
+  -c, --config <path>  config file path. Default ~/.config/bluetui/config.toml
+      --ascii          Ascii display
+  -h, --help           Print help
+  -V, --version        Print version
+```
 
 ### Editing text (rename, PIN, passkey)
 
@@ -135,6 +112,8 @@ global flags listed in `bluetui --help`.
 Keybindings can be customized in the default config file location `$HOME/.config/bluetui/config.toml` or from a custom path with `-c`
 
 ```toml
+ascii = false # ascii display (false = do not show icons)
+
 # Possible values: "Legacy", "Start", "End", "Center", "SpaceAround", "SpaceBetween"
 layout = "SpaceAround"
 
@@ -167,9 +146,9 @@ background = "navy"
 # info       = "#8BE9FD"
 ```
 
-## Contributing
+## 🤝 Contributing
 
-- No AI slop.
+- Strict No LLM.
 - Only submit a pull request after having a prior issue or discussion.
 - Keep PRs small and focused.
 

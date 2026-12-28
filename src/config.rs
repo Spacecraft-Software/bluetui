@@ -20,6 +20,9 @@ use crate::theme::Theme;
 
 #[derive(Deserialize, Debug)]
 pub struct Config {
+    #[serde(default = "default_ascii")]
+    pub ascii: bool,
+
     #[serde(default = "default_layout", deserialize_with = "deserialize_layout")]
     pub layout: Flex,
 
@@ -40,6 +43,10 @@ pub struct Config {
 
     #[serde(default)]
     pub theme: ThemeConfig,
+}
+
+fn default_ascii() -> bool {
+    false
 }
 
 #[derive(Debug, Default)]

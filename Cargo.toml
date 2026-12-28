@@ -28,13 +28,12 @@ must_use_candidate = "allow"
 
 [package]
 name = "bluetui"
-version = "0.8.1"
+version = "0.8.3"
 authors.workspace = true
 license.workspace = true
 edition.workspace = true
 description = "TUI for managing bluetooth on Linux"
 readme = "Readme.md"
-homepage = "https://github.com/pythops/bluetui"
 repository = "https://github.com/pythops/bluetui"
 
 [dependencies]
@@ -47,8 +46,8 @@ crossterm = { version = "0.29", default-features = false, features = [
 futures = "0.3"
 ratatui = "0.30"
 tokio = { version = "1", features = ["macros", "rt", "time"] }
-dirs = "6"
-toml = "0.9"
+dirs = "7"
+toml = "1.1"
 serde = { version = "1", features = ["derive"] }
 clap = { version = "4", features = ["derive"] }
 tui-input = "0.15"

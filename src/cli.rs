@@ -49,8 +49,12 @@ pub struct Args {
 #[derive(ClapArgs, Debug, Clone)]
 pub struct GlobalFlags {
     /// Path to the configuration file (TUI keybindings, layout, theme).
-    #[arg(short, long, global = true)]
+    #[arg(short, long, visible_alias = "config", global = true)]
     pub config_path: Option<PathBuf>,
+
+    /// Draw the TUI without Nerd Font icons.
+    #[arg(long, global = true)]
+    pub ascii: bool,
 
     /// Shortcut for `--format json`.
     #[arg(long, global = true)]

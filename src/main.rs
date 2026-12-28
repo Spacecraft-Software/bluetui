@@ -68,7 +68,9 @@ async fn run_default(globals: &cli::GlobalFlags, mode: OutputMode) -> i32 {
 async fn run_tui(globals: &cli::GlobalFlags) -> Result<(), AppError> {
     rfkill::check()?;
 
-    let config = Arc::new(Config::new(globals.config_path.clone())?);
+    let mut config = Config::new(globals.config_path.clone())?;
+    config.ascii |= globals.ascii;
+    let config = Arc::new(config);
 
     let backend = CrosstermBackend::new(io::stdout());
     let terminal = Terminal::new(backend).map_err(anyhow::Error::from)?;
@@ -77,29 +79,42 @@ async fn run_tui(globals: &cli::GlobalFlags) -> Result<(), AppError> {
 
     tui.init()?;
 
-    let mut app = App::new(config.clone(), tui.events.sender.clone())
-        .await
-        .map_err(|e| {
-            AppError::new(
+    let mut app = match App::new(config.clone(), tui.events.sender.clone()).await {
+        Ok(app) => app,
+        Err(e) => {
+            tui.exit()?;
+            return Err(AppError::new(
                 ErrorCode::BluetoothUnavailable,
                 ExitCode::BluetoothUnavailable,
                 e.to_string(),
                 "rfkill list bluetooth",
-            )
-        })?;
+            ));
+        }
+    };
+
+    let mut exit_error_message = None;
 
     while app.running {
         tui.draw(&mut app)?;
         match tui.events.next().await? {
-            Event::Tick => app.tick().await?,
+            Event::Tick => {
+                if let Err(e) = app.tick().await {
+                    exit_error_message = Some(e);
+                    break;
+                }
+            }
             Event::Key(key_event) => {
-                handle_key_events(
+                if let Err(e) = handle_key_events(
                     key_event,
                     &mut app,
                     tui.events.sender.clone(),
                     config.clone(),
                 )
-                .await?;
+                .await
+                {
+                    exit_error_message = Some(e);
+                    break;
+                }
             }
             Event::Notification(notification) => {
                 app.notifications.push(notification);
@@ -197,5 +212,10 @@ async fn run_tui(globals: &cli::GlobalFlags) -> Result<(), AppError> {
     }
 
     tui.exit()?;
+
+    if let Some(error) = exit_error_message {
+        return Err(error.into());
+    }
+
     Ok(())
 }

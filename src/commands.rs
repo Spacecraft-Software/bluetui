@@ -638,7 +638,8 @@ fn global_flags() -> Value {
         "--absolute-time",
         "--print0",
         "--yes",
-        "--config-path"
+        "--config-path",
+        "--ascii"
     ])
 }
 

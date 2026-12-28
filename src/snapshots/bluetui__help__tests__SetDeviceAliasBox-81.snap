@@ -2,5 +2,5 @@
 source: src/help.rs
 expression: terminal.backend()
 ---
-"                    󱊷  Discard | ↵  Apply | ^C ^X ^V ^Z Edit                     "
+"                    󱊷  Discard |  ↵  Apply | ^C ^X ^V ^Z Edit                    "
 "                                                                                 "

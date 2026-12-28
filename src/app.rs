@@ -18,9 +18,10 @@ use ratatui::{
     Frame,
     layout::{Constraint, Layout, Margin, Rect},
     style::{Style, Stylize},
+    text::{Line, ToLine, ToSpan},
     widgets::{
-        Block, BorderType, Cell, Padding, Row, Scrollbar, ScrollbarOrientation, ScrollbarState,
-        Table, TableState,
+        Block, BorderType, Cell, Clear, Padding, Row, Scrollbar, ScrollbarOrientation,
+        ScrollbarState, Table, TableState,
     },
 };
 use tokio::sync::mpsc::UnboundedSender;
@@ -41,8 +42,6 @@ use std::sync::{Arc, atomic::Ordering};
 
 pub type AppResult<T> = anyhow::Result<T>;
 
-const STAR_SYMBOL: &str = "★";
-
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum FocusedBlock {
     Adapter,
@@ -50,6 +49,7 @@ pub enum FocusedBlock {
     NewDevices,
     SetDeviceAliasBox,
     RequestConfirmation,
+    UnpairConfirmation { confirm: bool },
     EnterPinCode,
     EnterPasskey,
     DisplayPinCode,
@@ -297,45 +297,107 @@ impl App {
             .map(|d| {
                 Row::new(vec![
                     if d.is_favorite {
-                        STAR_SYMBOL.to_string()
+                        if self.config.ascii {
+                            "*".to_string()
+                        } else {
+                            " ".to_string()
+                        }
                     } else {
                         String::new()
                     },
-                    format!("{} {}", &d.icon, &d.alias),
-                    d.is_trusted.to_string(),
-                    d.is_connected.to_string(),
+                    {
+                        if self.config.ascii {
+                            d.alias.clone()
+                        } else {
+                            format!("{} {}", d.icon, d.alias)
+                        }
+                    },
+                    {
+                        if d.is_trusted {
+                            "Yes".to_string()
+                        } else {
+                            "No".to_string()
+                        }
+                    },
+                    {
+                        if d.is_connected {
+                            "Yes".to_string()
+                        } else {
+                            "No".to_string()
+                        }
+                    },
                     {
                         if let Some(battery_percentage) = d.battery_percentage {
                             match battery_percentage {
                                 n if n >= 90 => {
-                                    format!("{battery_percentage}% 󰥈 ")
+                                    if self.config.ascii {
+                                        format!("{battery_percentage}%")
+                                    } else {
+                                        format!("{battery_percentage}% 󰥈 ")
+                                    }
                                 }
                                 n if (80..90).contains(&n) => {
-                                    format!("{battery_percentage}% 󰥅 ")
+                                    if self.config.ascii {
+                                        format!("{battery_percentage}%")
+                                    } else {
+                                        format!("{battery_percentage}% 󰥅 ")
+                                    }
                                 }
                                 n if (70..80).contains(&n) => {
-                                    format!("{battery_percentage}% 󰥄 ")
+                                    if self.config.ascii {
+                                        format!("{battery_percentage}%")
+                                    } else {
+                                        format!("{battery_percentage}% 󰥄 ")
+                                    }
                                 }
                                 n if (60..70).contains(&n) => {
-                                    format!("{battery_percentage}% 󰥃 ")
+                                    if self.config.ascii {
+                                        format!("{battery_percentage}%")
+                                    } else {
+                                        format!("{battery_percentage}% 󰥃 ")
+                                    }
                                 }
                                 n if (50..60).contains(&n) => {
-                                    format!("{battery_percentage}% 󰥂 ")
+                                    if self.config.ascii {
+                                        format!("{battery_percentage}%")
+                                    } else {
+                                        format!("{battery_percentage}% 󰥂 ")
+                                    }
                                 }
                                 n if (40..50).contains(&n) => {
-                                    format!("{battery_percentage}% 󰥁 ")
+                                    if self.config.ascii {
+                                        format!("{battery_percentage}%")
+                                    } else {
+                                        format!("{battery_percentage}% 󰥁 ")
+                                    }
                                 }
                                 n if (30..40).contains(&n) => {
-                                    format!("{battery_percentage}% 󰥀 ")
+                                    if self.config.ascii {
+                                        format!("{battery_percentage}%")
+                                    } else {
+                                        format!("{battery_percentage}% 󰥀 ")
+                                    }
                                 }
                                 n if (20..30).contains(&n) => {
-                                    format!("{battery_percentage}% 󰤿 ")
+                                    if self.config.ascii {
+                                        format!("{battery_percentage}%")
+                                    } else {
+                                        format!("{battery_percentage}% 󰤿 ")
+                                    }
                                 }
                                 n if (10..20).contains(&n) => {
-                                    format!("{battery_percentage}% 󰤾 ")
+                                    if self.config.ascii {
+                                        format!("{battery_percentage}%")
+                                    } else {
+                                        format!("{battery_percentage}% 󰤾 ")
+                                    }
                                 }
                                 _ => {
-                                    format!("{battery_percentage}% 󰤾 ")
+                                    if self.config.ascii {
+                                        format!("{battery_percentage}%")
+                                    } else {
+                                        format!("{battery_percentage}% 󰤾 ")
+                                    }
                                 }
                             }
                         } else {
@@ -451,10 +513,13 @@ impl App {
             .new_devices
             .iter()
             .map(|d| {
-                Row::new(vec![
-                    d.addr.to_string(),
-                    format!("{} {}", &d.icon, &d.alias),
-                ])
+                Row::new(vec![d.addr.to_string(), {
+                    if self.config.ascii {
+                        d.alias.clone()
+                    } else {
+                        format!("{} {}", d.icon, d.alias)
+                    }
+                }])
             })
             .collect();
         let rows_len = rows.len();
@@ -481,7 +546,11 @@ impl App {
                 Block::bordered()
                     .padding(Padding::horizontal(1))
                     .title(if selected_controller.is_scanning.load(Ordering::Relaxed) {
-                        format!(" Scanning {} ", self.spinner.draw())
+                        if self.config.ascii {
+                            " Scanning ".to_string()
+                        } else {
+                            format!(" Scanning {}  ", self.spinner.draw())
+                        }
                     } else {
                         String::from(" Discovered devices ")
                     })
@@ -508,19 +577,25 @@ impl App {
                 Style::default()
             });
 
-        let mut state = self.new_devices_state;
-        if self.focused_block == FocusedBlock::NewDevices && state.selected().is_none() {
-            state.select(Some(0));
+        if rows_len > 0
+            && self.focused_block == FocusedBlock::NewDevices
+            && self.new_devices_state.selected().is_none()
+        {
+            self.new_devices_state.select(Some(0));
         }
 
-        frame.render_stateful_widget(new_devices_table, new_devices_block, &mut state);
+        frame.render_stateful_widget(
+            new_devices_table,
+            new_devices_block,
+            &mut self.new_devices_state,
+        );
 
         if rows_len > new_devices_block.height.saturating_sub(4) as usize {
             let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
                 .begin_symbol(Some("↑"))
                 .end_symbol(Some("↓"));
-            let mut scrollbar_state =
-                ScrollbarState::new(rows_len).position(state.selected().unwrap_or_default());
+            let mut scrollbar_state = ScrollbarState::new(rows_len)
+                .position(self.new_devices_state.selected().unwrap_or_default());
             frame.render_stateful_widget(
                 scrollbar,
                 new_devices_block.inner(Margin {
@@ -532,18 +607,78 @@ impl App {
         }
     }
 
+    fn render_unpair_confirmation(&self, confirm: bool, frame: &mut Frame, area: Rect) {
+        let center_area = area.centered(Constraint::Max(70), Constraint::Length(6));
+        frame.render_widget(Clear, center_area);
+
+        let block = Block::bordered()
+            .border_type(BorderType::Thick)
+            .border_style(self.theme.dialog_border())
+            .style(self.theme.base());
+        frame.render_widget(&block, center_area);
+
+        let inside_area = block.inner(center_area);
+
+        let [message_block, choices_block] = inside_area.layout(&Layout::vertical([
+            Constraint::Length(1),
+            Constraint::Fill(1),
+        ]));
+
+        let Some(controller) = self
+            .controller_state
+            .selected()
+            .and_then(|index| self.controllers.get(index))
+        else {
+            frame.render_widget("Trying to unpair with no controller selected!", inside_area);
+            return;
+        };
+
+        // The device list is refreshed while the popup is open, so the
+        // selection may point past the end.
+        let Some(device) = self
+            .paired_devices_state
+            .selected()
+            .and_then(|index| controller.paired_devices.get(index))
+        else {
+            frame.render_widget("No device selected for unpairing.", inside_area);
+            return;
+        };
+
+        let device_alias = &device.alias;
+        frame.render_widget(
+            Line::from(vec![
+                " Are you sure you want to unpair ".into(),
+                device_alias.to_span().italic(),
+                " ".into(),
+            ])
+            .centered(),
+            message_block,
+        );
+
+        let [no_block, yes_block] = choices_block
+            .layout(&Layout::horizontal([Constraint::Fill(1); 2]))
+            .map(|b| b.centered_vertically(Constraint::Length(1)));
+
+        let no = "No".to_line().centered();
+        let yes = "Yes".to_line().centered();
+        let (no_style, yes_style) = if confirm {
+            (self.theme.choice_unselected(), self.theme.choice_selected())
+        } else {
+            (self.theme.choice_selected(), self.theme.choice_unselected())
+        };
+        frame.render_widget(no.style(no_style), no_block);
+        frame.render_widget(yes.style(yes_style), yes_block);
+    }
+
     pub fn render(&mut self, frame: &mut Frame) {
         // Paint the themed canvas (Void Navy by default) before any widget.
         let canvas = self.area(frame);
         frame.render_widget(Block::default().style(self.theme.base()), canvas);
 
         if let Some(selected_controller_index) = self.controller_state.selected() {
-            let (render_new_devices, paired_devices_block_height) = {
+            let render_new_devices = {
                 let selected_controller = &self.controllers[selected_controller_index];
-                (
-                    selected_controller.is_scanning.load(Ordering::Relaxed),
-                    selected_controller.paired_devices.len() as u16 + 4,
-                )
+                selected_controller.is_scanning.load(Ordering::Relaxed)
             };
 
             if !render_new_devices && self.focused_block == FocusedBlock::NewDevices {
@@ -559,8 +694,8 @@ impl App {
                 help_block,
             ] = Layout::vertical(if render_new_devices {
                 [
-                    Constraint::Length(paired_devices_block_height),
-                    Constraint::Fill(1),
+                    Constraint::Min(4),
+                    Constraint::Min(4),
                     Constraint::Length(adapter_block_height),
                     Constraint::Length(2),
                 ]
@@ -609,6 +744,11 @@ impl App {
             // Request Confirmation
             if let Some(req) = &self.requests.confirmation {
                 req.render(frame, popup_area, &self.theme);
+            }
+
+            // Unpair Confirmation
+            if let FocusedBlock::UnpairConfirmation { confirm } = self.focused_block {
+                self.render_unpair_confirmation(confirm, frame, popup_area);
             }
 
             // Request to enter pin code
