@@ -4,6 +4,7 @@
 use async_channel::{Receiver, Sender};
 use tokio::sync::mpsc::UnboundedSender;
 
+use bluer::Address;
 use bluer::agent::{
     DisplayPasskey, DisplayPinCode, ReqError, ReqResult, RequestConfirmation, RequestPasskey,
     RequestPinCode,
@@ -62,13 +63,28 @@ impl AuthAgent {
     }
 }
 
+/// Drops answers left over from a request that ended before it was answered.
+/// Otherwise a late "yes" would approve the next request unseen.
+fn discard<T>(answers: &Receiver<T>) {
+    while answers.try_recv().is_ok() {}
+}
+
 pub async fn request_confirmation(request: RequestConfirmation, agent: AuthAgent) -> ReqResult<()> {
+    confirm(request.adapter, request.device, request.passkey, agent).await
+}
+
+async fn confirm(
+    adapter: String,
+    device: Address,
+    passkey: u32,
+    agent: AuthAgent,
+) -> ReqResult<()> {
+    discard(&agent.rx_request_confirmation);
+    discard(&agent.rx_cancel);
     agent
         .event_sender
         .send(Event::RequestConfirmation(Confirmation::new(
-            request.adapter,
-            request.device,
-            request.passkey,
+            adapter, device, passkey,
         )))
         .map_err(|_| ReqError::Canceled)?;
 
@@ -93,6 +109,8 @@ pub async fn request_confirmation(request: RequestConfirmation, agent: AuthAgent
 }
 
 pub async fn request_pin_code(request: RequestPinCode, agent: AuthAgent) -> ReqResult<String> {
+    discard(&agent.rx_pin_code);
+    discard(&agent.rx_cancel);
     agent
         .event_sender
         .send(Event::RequestEnterPinCode(EnterPinCode::new(
@@ -118,6 +136,8 @@ pub async fn request_pin_code(request: RequestPinCode, agent: AuthAgent) -> ReqR
 }
 
 pub async fn request_passkey(request: RequestPasskey, agent: AuthAgent) -> ReqResult<u32> {
+    discard(&agent.rx_passkey);
+    discard(&agent.rx_cancel);
     agent
         .event_sender
         .send(Event::RequestEnterPasskey(EnterPasskey::new(
@@ -142,6 +162,8 @@ pub async fn request_passkey(request: RequestPasskey, agent: AuthAgent) -> ReqRe
 }
 
 pub async fn display_pin_code(request: DisplayPinCode, agent: AuthAgent) -> ReqResult<()> {
+    discard(&agent.rx_display_pin_code);
+    discard(&agent.rx_cancel);
     agent
         .event_sender
         .send(Event::RequestDisplayPinCode(
@@ -158,6 +180,12 @@ pub async fn display_pin_code(request: DisplayPinCode, agent: AuthAgent) -> ReqR
             Ok(())
         }
 
+    // BlueZ no longer needs the code on screen.
+    _ = request.cancel => {
+            let _ = agent.event_sender.send(Event::DisplayPinCodeSeen);
+            Err(ReqError::Canceled)
+        }
+
     _ = agent.rx_cancel.recv() => {
             Err(ReqError::Canceled)
         }
@@ -165,6 +193,8 @@ pub async fn display_pin_code(request: DisplayPinCode, agent: AuthAgent) -> ReqR
 }
 
 pub async fn display_passkey(request: DisplayPasskey, agent: AuthAgent) -> ReqResult<()> {
+    discard(&agent.rx_display_passkey);
+    discard(&agent.rx_cancel);
     let _ = agent.event_sender.send(Event::RequestDisplayPasskey(
         crate::requests::display_passkey::DisplayPasskey::new(
             request.adapter,
@@ -179,9 +209,38 @@ pub async fn display_passkey(request: DisplayPasskey, agent: AuthAgent) -> ReqRe
             Ok(())
         }
 
+    // An error means that a newer request for the same passkey replaced this one,
+    // which happens after every digit, so the dialog stays.
+    ended = request.cancel => {
+            if ended.is_ok() {
+                let _ = agent.event_sender.send(Event::DisplayPasskeyCanceled);
+            }
+            Err(ReqError::Canceled)
+        }
+
     _ = agent.rx_cancel.recv() => {
             let _ = agent.event_sender.send(Event::DisplayPasskeyCanceled);
             Err(ReqError::Canceled)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_late_answer_does_not_approve_the_next_request() {
+        let (sender, mut events) = tokio::sync::mpsc::unbounded_channel();
+        let agent = AuthAgent::new(sender);
+        agent.tx_request_confirmation.send(true).await.unwrap();
+
+        let mut answer = Box::pin(confirm("hci0".to_owned(), Address::any(), 1, agent.clone()));
+        let early = tokio::time::timeout(std::time::Duration::from_millis(50), &mut answer).await;
+        assert!(early.is_err(), "the request must wait for its own answer");
+        assert!(events.recv().await.is_some());
+
+        agent.tx_request_confirmation.send(false).await.unwrap();
+        assert!(answer.await.is_err());
     }
 }

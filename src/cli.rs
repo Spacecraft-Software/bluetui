@@ -36,7 +36,7 @@ pub const MAX_SCAN_SECONDS: u64 = 300;
 
 /// Rejects control characters, which have no place in a name and could carry
 /// terminal escape sequences.
-fn parse_text(text: &str) -> Result<String, String> {
+pub(crate) fn parse_text(text: &str) -> Result<String, String> {
     if text.chars().any(char::is_control) {
         Err("control characters are not allowed".to_owned())
     } else if text.len() > MAX_ALIAS_BYTES {
@@ -127,6 +127,19 @@ pub struct GlobalFlags {
     /// skipped with a warning.
     #[arg(long, global = true, value_name = "SLUG", value_parser = parse_text)]
     pub theme: Option<String>,
+
+    /// Use accessible mode: a line-by-line interface instead of the full-screen
+    /// one, one field per line, and high-contrast colors.
+    #[arg(long, global = true)]
+    pub accessible: bool,
+
+    /// Turn accessible mode off, whatever the environment or configuration says.
+    #[arg(long, global = true)]
+    pub no_accessible: bool,
+
+    /// Accessible mode after every source is considered; not a flag.
+    #[arg(skip)]
+    pub one_field_per_line: bool,
 
     /// Show absolute UTC timestamps. No command shows relative time, so this is
     /// accepted for consistency and changes nothing.

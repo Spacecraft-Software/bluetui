@@ -41,7 +41,11 @@ impl Resolution {
     /// Resolves the theme from flags, the configured name, declaration files,
     /// and the environment.
     #[must_use]
-    pub fn from_host(globals: Option<&GlobalFlags>, configured: Option<&str>) -> Self {
+    pub fn from_host(
+        globals: Option<&GlobalFlags>,
+        configured: Option<&str>,
+        accessible: bool,
+    ) -> Self {
         let mut skipped = Vec::new();
         let user = dirs::config_dir().map_or_else(Declaration::default, |dir| {
             Declaration::read(&dir.join("steelbore").join("theme.toml"), &mut skipped)
@@ -55,6 +59,7 @@ impl Resolution {
             environment: environment.as_deref(),
             user,
             system,
+            accessible,
             color_off_by_flag: color == ColorWhen::Never,
             color_off: output::color_preference(color) == Some(false),
         });
@@ -128,6 +133,8 @@ struct Inputs<'a> {
     environment: Option<&'a str>,
     user: Declaration,
     system: Declaration,
+    /// Accessible mode is on.
+    accessible: bool,
     /// `--no-color` or `--color never`, which outrank even a pinned variant.
     color_off_by_flag: bool,
     /// Color is off for any reason, `NO_COLOR` included.
@@ -160,7 +167,8 @@ fn resolve(inputs: &Inputs) -> Resolution {
     let (slug, source) = chosen;
     let base = base_slug(slug);
     let cvd = user.cvd.or(system.cvd).unwrap_or(false);
-    let high_contrast = user.high_contrast.or(system.high_contrast).unwrap_or(false);
+    let high_contrast =
+        inputs.accessible || user.high_contrast.or(system.high_contrast).unwrap_or(false);
     // The system file names a default, so only the other sources pin a variant.
     let pinned = slug != base && !from_system;
 
@@ -174,7 +182,12 @@ fn resolve(inputs: &Inputs) -> Resolution {
         .then(|| registered(&format!("{base}{HIGH_CONTRAST}")))
         .flatten()
     {
-        (sibling, "the declared high contrast setting")
+        let reason = if inputs.accessible {
+            "accessible mode"
+        } else {
+            "the declared high contrast setting"
+        };
+        (sibling, reason)
     } else {
         (slug, "no setting")
     };
@@ -271,6 +284,20 @@ mod tests {
             };
             assert_eq!(slug(&inputs), expected);
         }
+    }
+
+    #[test]
+    fn accessible_mode_raises_contrast_but_keeps_the_palette() {
+        let mut inputs = Inputs {
+            environment: Some("tokyonight"),
+            accessible: true,
+            ..Inputs::default()
+        };
+        assert_eq!(slug(&inputs), "tokyonight-high-contrast");
+        inputs.user = declaration("[theme]\ncvd = true");
+        assert_eq!(slug(&inputs), "tokyonight-cvd-high-contrast");
+        inputs.color_off = true;
+        assert_eq!(slug(&inputs), MONO);
     }
 
     #[test]

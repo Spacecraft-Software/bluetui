@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Mohamed Hammad <Mohamed.Hammad@SpacecraftSoftware.org>
 // SPDX-License-Identifier: GPL-3.0-only
 
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::KeyEvent;
 
 use ratatui::{
     Frame,
@@ -12,14 +12,15 @@ use ratatui::{
 };
 
 use bluer::Address;
-use tui_input::{Input, backend::crossterm::EventHandler};
+use tui_input::Input;
 
 use crate::{
     agent::AuthAgent,
     app::AppResult,
     event::Event,
+    keys::{Action, Context, Keymap},
     requests::{pad_str, pad_string},
-    text_edit::{CuaOutcome, handle_cua},
+    text_edit::{self, Outcome},
     theme::Theme,
 };
 
@@ -94,10 +95,12 @@ impl EnterPinCode {
     pub async fn handle_key_events(
         &mut self,
         key_event: KeyEvent,
+        keymap: &Keymap,
         agent: &AuthAgent,
     ) -> AppResult<()> {
-        match key_event.code {
-            KeyCode::Tab | KeyCode::BackTab => {
+        let action = keymap.action(Context::Text, &key_event);
+        match action {
+            Some(Action::Switch) => {
                 if self.focused_section == FocusedSection::Input {
                     self.focused_section = FocusedSection::Submit;
                 } else {
@@ -106,25 +109,23 @@ impl EnterPinCode {
             }
             _ => match self.focused_section {
                 FocusedSection::Submit => {
-                    if let KeyCode::Enter = key_event.code {
+                    if action == Some(Action::Confirm) {
                         self.submit(agent).await?;
                     }
                 }
 
-                FocusedSection::Input => match handle_cua(
-                    &mut self.pin_code.field,
-                    &mut self.pin_code.clipboard,
-                    &mut self.pin_code.undo,
-                    key_event,
-                ) {
-                    CuaOutcome::Save => self.submit(agent).await?,
-                    CuaOutcome::Handled => {}
-                    CuaOutcome::Ignored => {
-                        self.pin_code
-                            .field
-                            .handle_event(&crossterm::event::Event::Key(key_event));
+                FocusedSection::Input => {
+                    let outcome = text_edit::edit(
+                        &mut self.pin_code.field,
+                        &mut self.pin_code.clipboard,
+                        &mut self.pin_code.undo,
+                        keymap,
+                        &key_event,
+                    );
+                    if outcome == Outcome::Save {
+                        self.submit(agent).await?;
                     }
-                },
+                }
             },
         }
 

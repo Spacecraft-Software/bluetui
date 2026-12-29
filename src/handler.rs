@@ -9,13 +9,12 @@ use crate::app::FocusedBlock;
 use crate::app::{App, AppResult};
 use crate::config::Config;
 use crate::event::Event;
+use crate::keys::{Action, Context};
 use crate::notification::{Notification, NotificationLevel};
-use crate::text_edit::{CuaOutcome, handle_cua};
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crate::text_edit::{self, Outcome};
+use crossterm::event::KeyEvent;
 use futures::StreamExt;
 use tokio::sync::mpsc::UnboundedSender;
-
-use tui_input::backend::crossterm::EventHandler;
 
 /// Applies the device-rename input as the selected device's new alias, then
 /// returns focus to the paired-devices list. Shared by the `Enter` and the CUA
@@ -191,42 +190,54 @@ pub async fn handle_key_events(
     sender: UnboundedSender<Event>,
     config: Arc<Config>,
 ) -> AppResult<()> {
+    let context = match app.focused_block {
+        FocusedBlock::Adapter => Context::Adapter,
+        FocusedBlock::PairedDevices => Context::PairedDevices,
+        FocusedBlock::NewDevices => Context::NewDevices,
+        FocusedBlock::SetDeviceAliasBox
+        | FocusedBlock::EnterPinCode
+        | FocusedBlock::EnterPasskey => Context::Text,
+        FocusedBlock::RequestConfirmation
+        | FocusedBlock::UnpairConfirmation { .. }
+        | FocusedBlock::DisplayPinCode
+        | FocusedBlock::DisplayPasskey => Context::Dialog,
+    };
+    let action = config.keymap.action(context, &key_event);
     match app.focused_block {
-        FocusedBlock::SetDeviceAliasBox => match key_event.code {
-            KeyCode::Enter => {
+        FocusedBlock::SetDeviceAliasBox => match action {
+            Some(Action::Confirm) => {
                 apply_alias(app, sender).await?;
             }
 
-            KeyCode::Esc => {
+            Some(Action::Cancel) => {
                 app.focused_block = FocusedBlock::PairedDevices;
                 app.new_alias.reset();
             }
-            _ => match handle_cua(
-                &mut app.new_alias,
-                &mut app.clipboard,
-                &mut app.rename_undo,
-                key_event,
-            ) {
-                CuaOutcome::Save => apply_alias(app, sender).await?,
-                CuaOutcome::Handled => {}
-                CuaOutcome::Ignored => {
-                    app.new_alias
-                        .handle_event(&crossterm::event::Event::Key(key_event));
+            _ => {
+                let outcome = text_edit::edit(
+                    &mut app.new_alias,
+                    &mut app.clipboard,
+                    &mut app.rename_undo,
+                    &config.keymap,
+                    &key_event,
+                );
+                if outcome == Outcome::Save {
+                    apply_alias(app, sender).await?;
                 }
-            },
+            }
         },
-        FocusedBlock::RequestConfirmation => match key_event.code {
-            KeyCode::Tab => {
+        FocusedBlock::RequestConfirmation => match action {
+            Some(Action::Switch) => {
                 if let Some(confirmation) = &mut app.requests.confirmation {
                     confirmation.toggle_select();
                 }
             }
-            KeyCode::Esc => {
+            Some(Action::Cancel) => {
                 if let Some(confirmation) = &mut app.requests.confirmation {
                     confirmation.cancel(&app.auth_agent).await?;
                 }
             }
-            KeyCode::Enter => {
+            Some(Action::Confirm) => {
                 if let Some(confirmation) = &mut app.requests.confirmation {
                     confirmation.submit(&app.auth_agent).await?;
                 }
@@ -236,48 +247,50 @@ pub async fn handle_key_events(
         },
         FocusedBlock::EnterPinCode => {
             if let Some(req) = &mut app.requests.enter_pin_code {
-                match key_event.code {
-                    KeyCode::Esc => {
+                match action {
+                    Some(Action::Cancel) => {
                         req.cancel(&app.auth_agent).await?;
                     }
 
                     _ => {
-                        req.handle_key_events(key_event, &app.auth_agent).await?;
+                        req.handle_key_events(key_event, &config.keymap, &app.auth_agent)
+                            .await?;
                     }
                 }
             }
         }
         FocusedBlock::EnterPasskey => {
             if let Some(req) = &mut app.requests.enter_passkey {
-                match key_event.code {
-                    KeyCode::Esc => {
+                match action {
+                    Some(Action::Cancel) => {
                         req.cancel(&app.auth_agent).await?;
                     }
 
                     _ => {
-                        req.handle_key_events(key_event, &app.auth_agent).await?;
+                        req.handle_key_events(key_event, &config.keymap, &app.auth_agent)
+                            .await?;
                     }
                 }
             }
         }
         FocusedBlock::DisplayPinCode => {
             if let Some(req) = &mut app.requests.display_pin_code
-                && let KeyCode::Esc | KeyCode::Enter = key_event.code
+                && let Some(Action::Cancel | Action::Confirm) = action
             {
                 req.submit(&app.auth_agent).await?;
             }
         }
         FocusedBlock::DisplayPasskey => {
             if let Some(req) = &mut app.requests.display_passkey
-                && key_event.code == KeyCode::Esc
+                && action == Some(Action::Cancel)
             {
                 req.cancel(&app.auth_agent).await?;
             }
         }
-        FocusedBlock::UnpairConfirmation { ref mut confirm } => match key_event.code {
-            KeyCode::Esc => app.focused_block = FocusedBlock::PairedDevices,
-            KeyCode::Tab => *confirm = !*confirm,
-            KeyCode::Enter => {
+        FocusedBlock::UnpairConfirmation { ref mut confirm } => match action {
+            Some(Action::Cancel) => app.focused_block = FocusedBlock::PairedDevices,
+            Some(Action::Switch) => *confirm = !*confirm,
+            Some(Action::Confirm) => {
                 if !*confirm {
                     // the user chose to cancel unpairing
                     app.focused_block = FocusedBlock::PairedDevices;
@@ -314,22 +327,14 @@ pub async fn handle_key_events(
         },
 
         _ => {
-            match key_event.code {
+            match action {
                 // Exit the app
-                KeyCode::Char('c') if key_event.modifiers == KeyModifiers::CONTROL => {
-                    app.quit();
-                }
-
-                KeyCode::Char('q') => {
-                    app.quit();
-                }
-
-                KeyCode::Esc if app.config.esc_quit => {
+                Some(Action::Quit) => {
                     app.quit();
                 }
 
                 // Switch focus
-                KeyCode::Tab | KeyCode::Char('l') => match app.focused_block {
+                Some(Action::NextPane) => match app.focused_block {
                     FocusedBlock::Adapter => {
                         app.focused_block = FocusedBlock::PairedDevices;
                         app.reset_devices_state();
@@ -352,7 +357,7 @@ pub async fn handle_key_events(
                     _ => {}
                 },
 
-                KeyCode::BackTab | KeyCode::Char('h') => match app.focused_block {
+                Some(Action::PreviousPane) => match app.focused_block {
                     FocusedBlock::Adapter => {
                         if let Some(selected_controller) = app.controller_state.selected() {
                             let controller = &app.controllers[selected_controller];
@@ -376,7 +381,7 @@ pub async fn handle_key_events(
                 },
 
                 // scroll down
-                KeyCode::Char('j') | KeyCode::Down => match app.focused_block {
+                Some(Action::Down) => match app.focused_block {
                     FocusedBlock::Adapter if !app.controllers.is_empty() => {
                         let i = match app.controller_state.selected() {
                             Some(i) if i < app.controllers.len() - 1 => i + 1,
@@ -420,7 +425,7 @@ pub async fn handle_key_events(
                 },
 
                 // scroll up
-                KeyCode::Char('k') | KeyCode::Up => match app.focused_block {
+                Some(Action::Up) => match app.focused_block {
                     FocusedBlock::Adapter if !app.controllers.is_empty() => {
                         let i = match app.controller_state.selected() {
                             Some(i) => {
@@ -477,7 +482,7 @@ pub async fn handle_key_events(
                 },
 
                 // Start/Stop Scan
-                KeyCode::Char(c) if c == config.toggle_scanning => {
+                Some(Action::ToggleScanning) => {
                     if let Some(selected_controller) = app.controller_state.selected() {
                         let controller = &app.controllers[selected_controller];
 
@@ -531,18 +536,18 @@ pub async fn handle_key_events(
                 _ => {
                     match app.focused_block {
                         FocusedBlock::PairedDevices => {
-                            match key_event.code {
+                            match action {
                                 // Unpair
-                                KeyCode::Char(c) if c == config.paired_device.unpair => {
+                                Some(Action::Unpair) => {
                                     app.focused_block =
                                         FocusedBlock::UnpairConfirmation { confirm: false }
                                 }
 
                                 // Connect / Disconnect
-                                KeyCode::Enter | KeyCode::Char(' ') => toggle_connect(app, sender),
+                                Some(Action::Activate) => toggle_connect(app, sender),
 
                                 // Trust / Untrust
-                                KeyCode::Char(c) if c == config.paired_device.toggle_trust => {
+                                Some(Action::ToggleTrust) => {
                                     if let Some(selected_controller) =
                                         app.controller_state.selected()
                                     {
@@ -622,7 +627,7 @@ pub async fn handle_key_events(
                                 }
 
                                 // Favorite / Unfavorite
-                                KeyCode::Char(c) if c == config.paired_device.toggle_favorite => {
+                                Some(Action::ToggleFavorite) => {
                                     if let Some(selected_controller) =
                                         app.controller_state.selected()
                                     {
@@ -634,7 +639,7 @@ pub async fn handle_key_events(
                                     }
                                 }
 
-                                KeyCode::Char(c) if c == config.paired_device.rename => {
+                                Some(Action::Rename) => {
                                     app.focused_block = FocusedBlock::SetDeviceAliasBox;
                                 }
 
@@ -643,9 +648,9 @@ pub async fn handle_key_events(
                         }
 
                         FocusedBlock::Adapter => {
-                            match key_event.code {
+                            match action {
                                 // toggle pairing
-                                KeyCode::Char(c) if c == config.adapter.toggle_pairing => {
+                                Some(Action::TogglePairing) => {
                                     if let Some(selected_controller) =
                                         app.controller_state.selected()
                                     {
@@ -706,7 +711,7 @@ pub async fn handle_key_events(
                                 }
 
                                 // toggle power
-                                KeyCode::Char(c) if c == config.adapter.toggle_power => {
+                                Some(Action::TogglePower) => {
                                     if let Some(selected_controller) =
                                         app.controller_state.selected()
                                     {
@@ -767,7 +772,7 @@ pub async fn handle_key_events(
                                 }
 
                                 // toggle discovery
-                                KeyCode::Char(c) if c == config.adapter.toggle_discovery => {
+                                Some(Action::ToggleDiscovery) => {
                                     if let Some(selected_controller) =
                                         app.controller_state.selected()
                                     {
@@ -838,12 +843,9 @@ pub async fn handle_key_events(
                             }
                         }
 
-                        FocusedBlock::NewDevices => {
-                            // Pair new device
-                            match key_event.code {
-                                KeyCode::Enter | KeyCode::Char(' ') => pair(app, sender).await,
-                                _ => {}
-                            }
+                        // Pair new device
+                        FocusedBlock::NewDevices if action == Some(Action::Activate) => {
+                            pair(app, sender).await;
                         }
 
                         _ => {}

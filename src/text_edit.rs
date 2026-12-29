@@ -1,80 +1,112 @@
 // SPDX-FileCopyrightText: 2026 Mohamed Hammad <Mohamed.Hammad@SpacecraftSoftware.org>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! CUA keybindings for single-line text inputs (The Steelbore Standard §10).
+//! Editing of single-line text inputs (The Steelbore Standard §10).
 //!
-//! Every text-entry context (device rename, PIN entry, passkey entry) routes
-//! keys through [`handle_cua`] first, giving `Ctrl+C/X/V/Z/S` their conventional
-//! meanings. The clipboard is app-local (a plain [`String`]) — no system
+//! Every text field (device rename, PIN entry, passkey entry) routes its keys
+//! through [`edit`]. The clipboard is app-local (a plain [`String`]) — no system
 //! clipboard dependency, satisfying the Privacy-Friendly Application policy (§9).
-//! Vim-style `h`/`j`/`k`/`l` navigation already exists at the list level.
 
-use crossterm::event::{Event as CrosstermEvent, KeyCode, KeyEvent, KeyModifiers};
-use tui_input::{Input, backend::crossterm::EventHandler};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use tui_input::{Input, InputRequest};
 
-/// The result of routing a key event through the CUA editing layer.
+use crate::keys::{Action, Context, Keymap};
+
+/// The result of routing a key event to a text field.
 #[derive(Debug, PartialEq, Eq)]
-pub enum CuaOutcome {
-    /// A clipboard or undo action was performed; no further handling needed.
-    Handled,
-    /// `Ctrl+S` was pressed; the caller should save/submit the field.
+pub enum Outcome {
+    /// The key was used for editing, or has no meaning in a text field.
+    Done,
+    /// The save key was pressed; the caller should submit the field.
     Save,
-    /// Not a CUA control key; the caller should handle the key normally.
-    Ignored,
 }
 
-/// Routes a key through the standard CUA bindings for a single-line [`Input`],
-/// using an app-local `clipboard` and a one-step `undo` snapshot.
-///
-/// - `Ctrl+C` copies the field contents to the clipboard.
-/// - `Ctrl+X` cuts: snapshots for undo, copies, then clears the field.
-/// - `Ctrl+V` pastes the clipboard at the cursor (snapshots for undo).
-/// - `Ctrl+Z` restores the last cut/paste snapshot.
-/// - `Ctrl+S` requests a save (returned as [`CuaOutcome::Save`]).
-///
-/// Returns [`CuaOutcome::Ignored`] for any non-`Ctrl` key so the caller can fall
-/// back to normal text editing.
-pub fn handle_cua(
+/// Applies a key to `input`, using an app-local `clipboard` and a one-step
+/// `undo` snapshot of the text before the last cut or paste.
+pub fn edit(
     input: &mut Input,
     clipboard: &mut String,
     undo: &mut Option<String>,
-    key_event: KeyEvent,
-) -> CuaOutcome {
-    if key_event.modifiers != KeyModifiers::CONTROL {
-        return CuaOutcome::Ignored;
-    }
-
-    match key_event.code {
-        KeyCode::Char('c') => {
+    keymap: &Keymap,
+    key: &KeyEvent,
+) -> Outcome {
+    let request = match keymap.action(Context::Text, key) {
+        Some(Action::Save) => return Outcome::Save,
+        Some(Action::Copy) => {
             input.value().clone_into(clipboard);
-            CuaOutcome::Handled
+            return Outcome::Done;
         }
-        KeyCode::Char('x') => {
+        Some(Action::Cut) => {
             *undo = Some(input.value().to_owned());
             input.value().clone_into(clipboard);
             input.reset();
-            CuaOutcome::Handled
+            return Outcome::Done;
         }
-        KeyCode::Char('v') => {
+        Some(Action::Paste) => {
             *undo = Some(input.value().to_owned());
-            // Re-feed each character through the input so it lands at the
-            // cursor and the cursor advances naturally.
-            for ch in clipboard.clone().chars() {
-                input.handle_event(&CrosstermEvent::Key(KeyEvent::new(
-                    KeyCode::Char(ch),
-                    KeyModifiers::NONE,
-                )));
+            for character in clipboard.chars() {
+                input.handle(InputRequest::InsertChar(character));
             }
-            CuaOutcome::Handled
+            return Outcome::Done;
         }
-        KeyCode::Char('z') => {
+        Some(Action::Undo) => {
             if let Some(previous) = undo.take() {
                 *input = Input::new(previous);
             }
-            CuaOutcome::Handled
+            return Outcome::Done;
         }
-        KeyCode::Char('s') => CuaOutcome::Save,
-        _ => CuaOutcome::Ignored,
+        Some(Action::CursorLeft) => InputRequest::GoToPrevChar,
+        Some(Action::CursorRight) => InputRequest::GoToNextChar,
+        Some(Action::WordLeft) => InputRequest::GoToPrevWord,
+        Some(Action::WordRight) => InputRequest::GoToNextWord,
+        Some(Action::LineStart) => InputRequest::GoToStart,
+        Some(Action::LineEnd) => InputRequest::GoToEnd,
+        Some(Action::DeleteBackward) => InputRequest::DeletePrevChar,
+        Some(Action::DeleteForward) => InputRequest::DeleteNextChar,
+        Some(Action::DeleteWordBackward) => InputRequest::DeletePrevWord,
+        Some(Action::DeleteWordForward) => InputRequest::DeleteNextWord,
+        Some(Action::DeleteLine) => InputRequest::DeleteLine,
+        Some(Action::DeleteToEnd) => InputRequest::DeleteTillEnd,
+        Some(Action::Yank) => InputRequest::Yank,
+        Some(_) => return Outcome::Done,
+        None => match key.code {
+            // Control and Alt together are how some terminals send AltGr.
+            KeyCode::Char(character)
+                if (key.modifiers - KeyModifiers::SHIFT).is_empty()
+                    || key.modifiers == KeyModifiers::CONTROL | KeyModifiers::ALT =>
+            {
+                InputRequest::InsertChar(character)
+            }
+            _ => return Outcome::Done,
+        },
+    };
+    input.handle(request);
+    Outcome::Done
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn typing_editing_and_undo() {
+        let (mut input, mut clipboard, mut undo) = (Input::default(), String::new(), None);
+        let keymap = Keymap::default();
+        let mut press = |code, modifiers| {
+            let key = KeyEvent::new(code, modifiers);
+            let outcome = edit(&mut input, &mut clipboard, &mut undo, &keymap, &key);
+            (outcome, input.value().to_owned())
+        };
+        press(KeyCode::Char('a'), KeyModifiers::NONE);
+        press(KeyCode::Char('B'), KeyModifiers::SHIFT);
+        press(KeyCode::Left, KeyModifiers::NONE);
+        let (_, text) = press(KeyCode::Char('q'), KeyModifiers::NONE);
+        assert_eq!(text, "aqB");
+        assert_eq!(press(KeyCode::Char('x'), KeyModifiers::CONTROL).1, "");
+        assert_eq!(press(KeyCode::Char('v'), KeyModifiers::CONTROL).1, "aqB");
+        assert_eq!(press(KeyCode::Char('z'), KeyModifiers::CONTROL).1, "");
+        let (outcome, _) = press(KeyCode::Char('s'), KeyModifiers::CONTROL);
+        assert_eq!(outcome, Outcome::Save);
     }
 }
 

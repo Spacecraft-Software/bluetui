@@ -24,6 +24,11 @@ Based on upstream v0.8.3.
   `--theme` or `name` under `[theme]`; otherwise bluetui follows the system theme
   (`SPACECRAFT_THEME` and the `steelbore/theme.toml` files).
 - `x-error-codes` and `x-diagnostic-codes` in `schema`.
+- Accessible mode, off by default: `--accessible`, `SPACECRAFT_A11Y=1` or
+  `enabled = true` under `[accessibility]`. It replaces the full-screen interface
+  with a line-by-line one, prints one field per line, and uses a high-contrast
+  theme.
+- Every key can be changed in the `[keys]` section of the configuration file.
 
 ### Changed
 
@@ -46,6 +51,10 @@ Based on upstream v0.8.3.
 - `AI_AGENT` and `AGENT` count when set to any non-empty value, even `0`.
 - `--print0` ends every record or document with NUL, in every format.
 
+- `NO_COLOR`, `TERM=dumb` and `GTK_MODULES` with `gail:atk` turn accessible mode
+  on. `--no-accessible` or `SPACECRAFT_A11Y=0` keeps the full-screen interface.
+- A configuration that gives one key two meanings in the same place is an error.
+
 ### Removed
 
 - The `FEATURE_UNAVAILABLE` error code; every format now works.
@@ -63,3 +72,7 @@ Based on upstream v0.8.3.
 ### Security
 
 - `serde_json` 1.0.157 (RUSTSEC-2026-0649, -0650, -0659).
+- A late answer to a pairing request that had already ended could accept the next
+  request. Its dialog also stayed open.
+- The help line shows the configured scan key, and `Esc` instead of `Tab` in
+  `--ascii` mode.

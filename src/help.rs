@@ -12,7 +12,7 @@ use ratatui::{
     widgets::Paragraph,
 };
 
-use crate::{app::FocusedBlock, config::Config, theme::Theme};
+use crate::{app::FocusedBlock, config::Config, keys::Action, theme::Theme};
 
 pub struct Help;
 
@@ -25,41 +25,51 @@ impl Help {
         config: Arc<Config>,
         theme: &Theme,
     ) {
-        let enter_space = Span::from(if config.ascii {
-            "Space/Enter"
-        } else {
-            "󱁐  or ↵ "
-        })
+        let keys = &config.keymap;
+        let one = |action| Span::from(keys.label(action, config.ascii)).bold();
+        let all = |action| Span::from(keys.labels(action, ",", config.ascii)).bold();
+        let enter_space = Span::from(keys.labels(
+            Action::Activate,
+            if config.ascii { "/" } else { " or " },
+            config.ascii,
+        ))
         .bold();
-        let enter = Span::from(if config.ascii { "Enter" } else { " ↵ " }).bold();
-        let tab = Span::from(if config.ascii { "Tab" } else { "⇄" }).bold();
-        let esc = Span::from(if config.ascii { "Tab" } else { "󱊷 " }).bold();
+        let confirm = one(Action::Confirm);
+        let cancel = one(Action::Cancel);
+        let tab = one(Action::NextPane);
+        let switch = one(Action::Switch);
+        let edit = Span::from(
+            [Action::Copy, Action::Cut, Action::Paste, Action::Undo]
+                .map(|action| keys.label(action, config.ascii))
+                .join(" "),
+        )
+        .bold();
         let help = match focused_block {
             FocusedBlock::PairedDevices => {
                 if area.width > 124 {
                     vec![Line::from(vec![
-                        Span::from("k,↑").bold(),
+                        all(Action::Up),
                         Span::from("  Up"),
                         Span::from(" | "),
-                        Span::from("j,↓").bold(),
+                        all(Action::Down),
                         Span::from("  Down"),
                         Span::from(" | "),
-                        Span::from("s").bold(),
+                        one(Action::ToggleScanning),
                         Span::from("  Scan on/off"),
                         Span::from(" | "),
-                        Span::from(config.paired_device.unpair.to_string()).bold(),
+                        one(Action::Unpair),
                         Span::from("  Unpair"),
                         Span::from(" | "),
                         enter_space,
                         Span::from(" Dis/Connect"),
                         Span::from(" | "),
-                        Span::from(config.paired_device.toggle_trust.to_string()).bold(),
+                        one(Action::ToggleTrust),
                         Span::from(" Un/Trust"),
                         Span::from(" | "),
-                        Span::from(config.paired_device.toggle_favorite.to_string()).bold(),
+                        one(Action::ToggleFavorite),
                         Span::from(" Un/Favorite"),
                         Span::from(" | "),
-                        Span::from(config.paired_device.rename.to_string()).bold(),
+                        one(Action::Rename),
                         Span::from(" Rename"),
                         Span::from(" | "),
                         tab,
@@ -71,26 +81,26 @@ impl Help {
                             enter_space,
                             Span::from(" Dis/Connect"),
                             Span::from(" | "),
-                            Span::from("s").bold(),
+                            one(Action::ToggleScanning),
                             Span::from("  Scan on/off"),
                             Span::from(" | "),
-                            Span::from(config.paired_device.unpair.to_string()).bold(),
+                            one(Action::Unpair),
                             Span::from("  Unpair"),
                             Span::from(" | "),
-                            Span::from(config.paired_device.toggle_favorite.to_string()).bold(),
+                            one(Action::ToggleFavorite),
                             Span::from(" Un/Favorite"),
                         ]),
                         Line::from(vec![
-                            Span::from(config.paired_device.toggle_trust.to_string()).bold(),
+                            one(Action::ToggleTrust),
                             Span::from(" Un/Trust"),
                             Span::from(" | "),
-                            Span::from(config.paired_device.rename.to_string()).bold(),
+                            one(Action::Rename),
                             Span::from(" Rename"),
                             Span::from(" | "),
-                            Span::from("k,↑").bold(),
+                            all(Action::Up),
                             Span::from("  Up"),
                             Span::from(" | "),
-                            Span::from("j,↓").bold(),
+                            all(Action::Down),
                             Span::from("  Down"),
                             Span::from(" | "),
                             tab,
@@ -100,16 +110,16 @@ impl Help {
                 }
             }
             FocusedBlock::NewDevices => vec![Line::from(vec![
-                Span::from("k,↑").bold(),
+                all(Action::Up),
                 Span::from("  Up"),
                 Span::from(" | "),
-                Span::from("j,↓").bold(),
+                all(Action::Down),
                 Span::from("  Down"),
                 Span::from(" | "),
                 enter_space,
                 Span::from(" Pair"),
                 Span::from(" | "),
-                Span::from("s").bold(),
+                one(Action::ToggleScanning),
                 Span::from("  Scan on/off"),
                 Span::from(" | "),
                 tab,
@@ -118,16 +128,16 @@ impl Help {
             FocusedBlock::Adapter => {
                 if area.width > 81 {
                     vec![Line::from(vec![
-                        Span::from("s").bold(),
+                        one(Action::ToggleScanning),
                         Span::from("  Scan on/off"),
                         Span::from(" | "),
-                        Span::from(config.adapter.toggle_pairing.to_string()).bold(),
+                        one(Action::TogglePairing),
                         Span::from(" Pairing on/off"),
                         Span::from(" | "),
-                        Span::from(config.adapter.toggle_power.to_string()).bold(),
+                        one(Action::TogglePower),
                         Span::from(" Power on/off"),
                         Span::from(" | "),
-                        Span::from(config.adapter.toggle_discovery.to_string()).bold(),
+                        one(Action::ToggleDiscovery),
                         Span::from(" Discovery on/off"),
                         Span::from(" | "),
                         tab,
@@ -136,17 +146,17 @@ impl Help {
                 } else {
                     vec![
                         Line::from(vec![
-                            Span::from("s").bold(),
+                            one(Action::ToggleScanning),
                             Span::from("  Scan on/off"),
                             Span::from(" | "),
-                            Span::from(config.adapter.toggle_pairing.to_string()).bold(),
+                            one(Action::TogglePairing),
                             Span::from(" Pairing on/off"),
                         ]),
                         Line::from(vec![
-                            Span::from(config.adapter.toggle_power.to_string()).bold(),
+                            one(Action::TogglePower),
                             Span::from(" Power on/off"),
                             Span::from(" | "),
-                            Span::from(config.adapter.toggle_discovery.to_string()).bold(),
+                            one(Action::ToggleDiscovery),
                             Span::from(" Discovery on/off"),
                             Span::from(" | "),
                             tab,
@@ -157,54 +167,54 @@ impl Help {
             }
             FocusedBlock::SetDeviceAliasBox => {
                 vec![Line::from(vec![
-                    esc,
+                    cancel,
                     Span::from(" Discard"),
                     Span::from(" | "),
-                    enter,
+                    confirm,
                     Span::from(" Apply"),
                     Span::from(" | "),
-                    Span::from("^C ^X ^V ^Z").bold(),
+                    edit,
                     Span::from(" Edit"),
                 ])]
             }
             FocusedBlock::RequestConfirmation | FocusedBlock::UnpairConfirmation { .. } => {
                 vec![Line::from(vec![
-                    enter,
+                    confirm,
                     Span::from(" Ok"),
                     Span::from(" | "),
-                    esc,
+                    cancel,
                     Span::from(" Discard"),
                     Span::from(" | "),
-                    tab,
+                    switch,
                     Span::from(" Nav"),
                 ])]
             }
             FocusedBlock::EnterPinCode | FocusedBlock::EnterPasskey => {
                 vec![Line::from(vec![
-                    esc,
+                    cancel,
                     Span::from(" Discard"),
                     Span::from(" | "),
-                    tab,
+                    switch,
                     Span::from(" Nav"),
                     Span::from(" | "),
-                    enter,
+                    confirm,
                     Span::from(" Submit"),
                     Span::from(" | "),
-                    Span::from("^C ^X ^V ^Z").bold(),
+                    edit,
                     Span::from(" Edit"),
                 ])]
             }
             FocusedBlock::DisplayPinCode => {
                 vec![Line::from(vec![
-                    esc,
+                    cancel,
                     Span::from(" Discard"),
                     Span::from(" | "),
-                    enter,
+                    confirm,
                     Span::from(" Ok"),
                 ])]
             }
             FocusedBlock::DisplayPasskey => {
-                vec![Line::from(vec![esc, Span::from(" Discard")])]
+                vec![Line::from(vec![cancel, Span::from(" Discard")])]
             }
         };
         let help = Paragraph::new(help).centered().style(theme.help());

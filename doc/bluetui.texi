@@ -52,6 +52,7 @@ Attribution-ShareAlike 4.0 International License (CC-BY-SA-4.0).
 * Output and Errors::   JSON envelope, exit codes, structured errors.
 * Configuration::       The config file, keybindings, and theme.
 * Key Bindings::        Interactive TUI keys.
+* Accessibility::       The line-by-line mode and its switches.
 * Attribution::         Maintainer and credits.
 @end menu
 
@@ -106,6 +107,8 @@ Disable ANSI color.
 Use this theme.  An unknown name is skipped with a warning.
 @item --color @var{when}
 @code{auto}, @code{always}, or @code{never}.
+@item --accessible, --no-accessible
+Turn accessible mode on or off.  @xref{Accessibility}.
 @item --absolute-time
 Accepted for consistency; no command shows relative time.
 @item --print0, -0
@@ -234,6 +237,175 @@ Navigation uses Vim-style @kbd{h}/@kbd{j}/@kbd{k}/@kbd{l} and the arrow keys.
 In text-entry fields (device rename, PIN, passkey), standard CUA editing keys
 apply: @kbd{Ctrl-C} copy, @kbd{Ctrl-X} cut, @kbd{Ctrl-V} paste, @kbd{Ctrl-Z}
 undo, and @kbd{Ctrl-S} save.
+
+Every action can have other keys.  Set them in the @code{[keys]} section of the
+configuration file, as one key or a list:
+
+@example
+[keys]
+quit = ["x", "ctrl+q"]
+unpair = "shift+u"
+@end example
+
+A key is a character, a name (@code{tab}, @code{enter}, @code{esc},
+@code{space}, @code{up}, @code{down}, @code{left}, @code{right}, @code{home},
+@code{end}, @code{pageup}, @code{pagedown}, @code{backspace}, @code{delete},
+@code{f1} to @code{f12}), or either with @code{ctrl+}, @code{alt+} or
+@code{shift+} in front.  A new setting replaces all the default keys of that
+action, and takes priority over the older single-key settings such as
+@code{toggle_scanning}.
+
+One key cannot have two meanings in the same place.  Actions used in text fields
+need a key that does not type a character.  @kbd{Insert}, @kbd{CapsLock} and
+combinations of @kbd{Ctrl} and @kbd{Alt} belong to screen readers and are refused.
+
+These are the actions and their default keys.
+
+@heading Main screen
+
+@table @code
+@item quit
+@kbd{q}, @kbd{ctrl+c}
+@item next_pane
+@kbd{tab}, @kbd{l}
+@item previous_pane
+@kbd{shift+tab}, @kbd{h}
+@item down
+@kbd{j}, @kbd{down}
+@item up
+@kbd{k}, @kbd{up}
+@item toggle_scanning
+@kbd{s}
+@item toggle_pairing
+@kbd{p}
+@item toggle_power
+@kbd{o}
+@item toggle_discovery
+@kbd{d}
+@item activate
+@kbd{space}, @kbd{enter}
+@item unpair
+@kbd{u}
+@item toggle_trust
+@kbd{t}
+@item toggle_favorite
+@kbd{f}
+@item rename
+@kbd{e}
+@end table
+
+@heading Dialogs
+
+@table @code
+@item confirm
+@kbd{enter}
+@item cancel
+@kbd{esc}
+@item switch
+@kbd{tab}, @kbd{shift+tab}
+@end table
+
+@heading Text fields
+
+@table @code
+@item copy
+@kbd{ctrl+c}
+@item cut
+@kbd{ctrl+x}
+@item paste
+@kbd{ctrl+v}
+@item undo
+@kbd{ctrl+z}
+@item save
+@kbd{ctrl+s}
+@item cursor_left
+@kbd{left}, @kbd{ctrl+b}
+@item cursor_right
+@kbd{right}, @kbd{ctrl+f}
+@item word_left
+@kbd{ctrl+left}, @kbd{alt+b}
+@item word_right
+@kbd{ctrl+right}, @kbd{alt+f}
+@item line_start
+@kbd{home}, @kbd{ctrl+a}
+@item line_end
+@kbd{end}, @kbd{ctrl+e}
+@item delete_backward
+@kbd{backspace}, @kbd{ctrl+h}
+@item delete_forward
+@kbd{delete}
+@item delete_word_backward
+@kbd{ctrl+w}, @kbd{alt+backspace}
+@item delete_word_forward
+@kbd{ctrl+delete}, @kbd{alt+d}
+@item delete_line
+@kbd{ctrl+u}
+@item delete_to_end
+@kbd{ctrl+k}
+@item yank
+@kbd{ctrl+y}
+@end table
+
+@node Accessibility
+@chapter Accessibility
+
+Accessible mode is one switch, and it is off by default.  It does three things:
+
+@itemize @bullet
+@item
+Without a command, @command{bluetui} works line by line instead of taking over the
+screen.  It only adds lines, so a screen reader reads each one once.
+@item
+On a terminal, commands print one @code{field: value} per line instead of tables.
+@item
+The theme changes to its high-contrast variant.
+@end itemize
+
+The first of these that is set decides:
+
+@enumerate
+@item
+@option{--accessible} or @option{--no-accessible}
+@item
+@env{SPACECRAFT_A11Y}, @code{1} for on or @code{0} for off
+@item
+@code{enabled} in the @code{[accessibility]} section of the configuration file
+@item
+A hint, which can only turn it on: @code{TERM=dumb}, @env{NO_COLOR}, or
+@env{GTK_MODULES} containing @code{gail:atk}
+@end enumerate
+
+@option{--verbose} reports the result and what decided it.
+
+@section Line by line
+
+Type a command and press Enter.  @code{help} lists the commands.  Lists give every
+device a number, which stays the same until you quit:
+
+@example
+connect 2
+rename 3 Living room speaker
+unpair 1
+@end example
+
+A question states its choices and its default before it waits.  An empty line
+always means the safe choice: keep the device, or do not pair.
+
+@section Without interaction
+
+Every operation also exists as a single command, with @option{--json} for
+scripts.  @xref{Commands}.  For example:
+
+@example
+bluetui device list --accessible
+bluetui device connect AA:BB:CC:DD:EE:FF
+bluetui device unpair AA:BB:CC:DD:EE:FF --yes
+@end example
+
+@section Terminal font
+
+The terminal chooses the font.  Atkinson Hyperlegible Mono is designed for readers
+with low vision.  Use @option{--ascii} with it, because it has no icons.
 
 @node Attribution
 @chapter Attribution

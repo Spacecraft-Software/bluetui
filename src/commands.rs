@@ -728,6 +728,8 @@ fn global_flags() -> Value {
         "--no-color",
         "--color",
         "--theme",
+        "--accessible",
+        "--no-accessible",
         "--absolute-time",
         "--print0",
         "--yes",

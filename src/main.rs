@@ -13,6 +13,7 @@ use std::ffi::OsString;
 use std::{io, process::ExitCode as ProcessExitCode, sync::Arc};
 
 use bluetui::{
+    accessibility::Accessibility,
     app::{App, FocusedBlock},
     cli::{self, ColorWhen},
     config::Config,
@@ -20,6 +21,7 @@ use bluetui::{
     error::{AppError, ErrorCode, ExitCode, IntoAppError},
     event::{Event, EventHandler},
     handler::handle_key_events,
+    linear,
     output::{self, OutputMode, RawFlags},
     rfkill,
     theme::Theme,
@@ -32,10 +34,14 @@ use ratatui::{Terminal, backend::CrosstermBackend};
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ProcessExitCode {
     let raw: Vec<OsString> = std::env::args_os().collect();
-    let args = match cli::Args::try_parse_from(&raw) {
+    let mut args = match cli::Args::try_parse_from(&raw) {
         Ok(args) => args,
         Err(error) => return exit(unparsed(&error, &raw)),
     };
+    let config = Config::new(args.globals.config_path.clone());
+    let configured = config.as_ref().ok().and_then(|c| c.accessibility.enabled);
+    let accessibility = Accessibility::from_host(&args.globals, configured);
+    args.globals.one_field_per_line = accessibility.enabled;
     let globals = &args.globals;
 
     // Resolve the output mode before any side effect so early errors (rfkill,
@@ -55,8 +61,27 @@ async fn main() -> ProcessExitCode {
     }
 
     let floor = Severity::floor(globals);
-    let config = Config::new(globals.config_path.clone());
     let theme = resolve_theme(globals, config.as_ref().ok(), mode, floor, command);
+    if let Some(value) = &accessibility.ignored {
+        Diagnostic::new(
+            Severity::Warn,
+            diagnostic::VARIABLE_IGNORED,
+            format!("`SPACECRAFT_A11Y` must be `1` or `0`; `{value}` was ignored"),
+            command,
+        )
+        .emit(mode, floor);
+    }
+    Diagnostic::new(
+        Severity::Info,
+        diagnostic::ACCESSIBILITY,
+        format!(
+            "accessible mode is {}; chosen by {}",
+            if accessibility.enabled { "on" } else { "off" },
+            accessibility.source
+        ),
+        command,
+    )
+    .emit(mode, floor);
     if resolution.explore_unavailable {
         Diagnostic::new(
             Severity::Warn,
@@ -100,7 +125,7 @@ fn resolve_theme(
     command: &str,
 ) -> Theme {
     let configured = config.and_then(|config| config.theme.name.as_deref());
-    let resolution = Resolution::from_host(Some(globals), configured);
+    let resolution = Resolution::from_host(Some(globals), configured, globals.one_field_per_line);
     diagnostic::set_theme(resolution.theme());
     // Machine output has no colors, so a skipped theme matters only on request.
     if !mode.is_machine() || floor == Severity::Info {
@@ -157,7 +182,7 @@ async fn run_default(
     theme: Theme,
 ) -> i32 {
     if mode.is_human() || mode.is_tui() {
-        match run_tui(globals, config, theme).await {
+        match run_tui(globals, mode, config, theme).await {
             Ok(()) => ExitCode::Success.as_i32(),
             Err(error) => error.or_command("bluetui").emit(mode),
         }
@@ -176,6 +201,7 @@ async fn run_default(
 /// Sets up the terminal, runs the event loop, and restores the terminal.
 async fn run_tui(
     globals: &cli::GlobalFlags,
+    mode: OutputMode,
     config: Result<Config, AppError>,
     theme: Theme,
 ) -> Result<(), AppError> {
@@ -183,6 +209,9 @@ async fn run_tui(
 
     let mut config = config?;
     config.ascii |= globals.ascii;
+    if globals.one_field_per_line {
+        return linear::run(Arc::new(config), theme, mode, Severity::floor(globals)).await;
+    }
     let theme = config.theme.customize(theme);
     // crossterm drops every color under `NO_COLOR`; a theme that was named with
     // its variant outranks that, and `--no-color` must work without it.
@@ -319,6 +348,19 @@ async fn event_loop(
                 {
                     app.requests.display_passkey = None;
                 }
+                // The request is over, so its question must not stay on screen.
+                app.requests
+                    .confirmation
+                    .take_if(|req| req.device == address);
+                app.requests
+                    .enter_pin_code
+                    .take_if(|req| req.device == address);
+                app.requests
+                    .enter_passkey
+                    .take_if(|req| req.device == address);
+                app.requests
+                    .display_pin_code
+                    .take_if(|req| req.device == address);
 
                 app.focused_block = FocusedBlock::PairedDevices;
             }

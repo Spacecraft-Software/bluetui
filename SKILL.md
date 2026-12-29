@@ -38,7 +38,7 @@ run. An MCP server is intentionally out of scope for this project.
 
 `--json` · `--format json|jsonl|yaml|csv|explore` · `--fields a,b` · `--dry-run`
 · `--verbose` · `--quiet` · `--no-color` · `--color auto|always|never` · `--theme <name>`
-· `--absolute-time` · `--print0` · `--yes`/`--force` · `--config-path <path>` · `--ascii`
+· `--accessible`/`--no-accessible` · `--absolute-time` · `--print0` · `--yes`/`--force` · `--config-path <path>` · `--ascii`
 
 ## Conventions
 

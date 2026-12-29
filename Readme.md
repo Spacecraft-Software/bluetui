@@ -145,7 +145,50 @@ background = "theme"
 # Optional "#RRGGBB" overrides for single colors: surface, surface_alt,
 # foreground, accent, structure, success, error, warning, focus, border.
 # accent = "#RRGGBB"
+
+[accessibility]
+# enabled = true  # see "Accessibility"
+
+[keys]
+# Any action can have one key or a list of keys. These are defaults:
+# quit = ["q", "ctrl+c"]
+# down = ["j", "down"]
+# up = ["k", "up"]
+# activate = ["space", "enter"]
+# cancel = ["esc"]
 ```
+
+### Keys
+
+| Where | Actions for `[keys]` |
+|-------|----------------------|
+| Main screen | `quit`, `next_pane`, `previous_pane`, `down`, `up`, `toggle_scanning`, `toggle_pairing`, `toggle_power`, `toggle_discovery`, `activate`, `unpair`, `toggle_trust`, `toggle_favorite`, `rename` |
+| Dialogs | `confirm`, `cancel`, `switch` |
+| Text fields | `copy`, `cut`, `paste`, `undo`, `save`, `cursor_left`, `cursor_right`, `word_left`, `word_right`, `line_start`, `line_end`, `delete_backward`, `delete_forward`, `delete_word_backward`, `delete_word_forward`, `delete_line`, `delete_to_end`, `yank` |
+
+The [manual](doc/bluetui.texi) lists the default keys. A key is a character
+(`"x"`), a name (`"tab"`, `"enter"`, `"esc"`, `"space"`, `"up"`, `"f5"`, …), or
+either with `ctrl+`, `alt+` or `shift+` in front. `[keys]` replaces the older
+single-key settings above, which still work. bluetui refuses a configuration
+that gives one key two meanings in the same place, and keys that belong to
+screen readers (`insert`, `capslock`, `ctrl+alt+…`).
+
+## ♿ Accessibility
+
+Accessible mode is off by default. It replaces the full-screen interface with one
+that works line by line: you type commands such as `list`, `connect 2` or `help`,
+and new lines are only ever added. Lists print one `field: value` per line, and
+the theme changes to its high-contrast variant.
+
+The first of these that is set decides:
+
+1. `--accessible` or `--no-accessible`
+2. `SPACECRAFT_A11Y=1` or `SPACECRAFT_A11Y=0`
+3. `enabled` under `[accessibility]` in the configuration file
+4. a hint: `TERM=dumb`, `NO_COLOR`, or `GTK_MODULES` containing `gail:atk`
+
+If you use `NO_COLOR` and want the full-screen interface, set
+`SPACECRAFT_A11Y=0`. `--verbose` reports the result and what decided it.
 
 ## 🎨 Themes
 

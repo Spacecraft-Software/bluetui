@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use core::fmt;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use ratatui::layout::Flex;
@@ -16,6 +17,7 @@ use serde::{
 };
 
 use crate::error::{AppError, ErrorCode, ExitCode};
+use crate::keys::{Action, Binding, Keymap};
 use crate::theme::Theme;
 
 #[derive(Deserialize, Debug)]
@@ -43,6 +45,22 @@ pub struct Config {
 
     #[serde(default)]
     pub theme: ThemeConfig,
+
+    #[serde(default)]
+    pub accessibility: AccessibilityConfig,
+
+    /// The `[keys]` section, already merged into `keymap`.
+    #[serde(default)]
+    keys: BTreeMap<Action, Binding>,
+
+    #[serde(skip)]
+    pub keymap: Keymap,
+}
+
+/// The `[accessibility]` configuration section (Standard §18.1).
+#[derive(Deserialize, Debug, Default)]
+pub struct AccessibilityConfig {
+    pub enabled: Option<bool>,
 }
 
 fn default_ascii() -> bool {
@@ -365,18 +383,34 @@ impl Config {
             }
         };
 
-        toml::from_str(&contents).map_err(|e| {
+        Self::parse(&contents).map_err(|message| {
             AppError::new(
                 ErrorCode::ConfigInvalid,
                 ExitCode::ConfigInvalid,
                 format!(
-                    "invalid configuration in `{}`: {}",
-                    conf_path.display(),
-                    e.message()
+                    "invalid configuration in `{}`: {message}",
+                    conf_path.display()
                 ),
                 "bluetui --help",
             )
         })
+    }
+
+    fn parse(contents: &str) -> Result<Self, String> {
+        let mut config: Self = toml::from_str(contents).map_err(|e| e.message().to_owned())?;
+        let older = [
+            (Action::ToggleScanning, config.toggle_scanning),
+            (Action::TogglePairing, config.adapter.toggle_pairing),
+            (Action::TogglePower, config.adapter.toggle_power),
+            (Action::ToggleDiscovery, config.adapter.toggle_discovery),
+            (Action::Unpair, config.paired_device.unpair),
+            (Action::ToggleTrust, config.paired_device.toggle_trust),
+            (Action::ToggleFavorite, config.paired_device.toggle_favorite),
+            (Action::Rename, config.paired_device.rename),
+        ];
+        let configured = std::mem::take(&mut config.keys);
+        config.keymap = Keymap::new(&older, configured, config.esc_quit)?;
+        Ok(config)
     }
 }
 
@@ -398,9 +432,20 @@ mod tests {
 
     #[test]
     fn terminal_background_is_not_painted() {
-        let config: Config = toml::from_str("[theme]\nbackground = 'terminal'")
+        let config = Config::parse("[theme]\nbackground = 'terminal'")
             .expect("the configuration must be valid");
         let theme = config.theme.customize(Theme::steelbore());
         assert_eq!(theme.base().bg, None);
+    }
+
+    #[test]
+    fn keys_are_read_from_both_places() {
+        let config = Config::parse("[paired_device]\nunpair = 'x'\n[keys]\nquit = ['ctrl+q']")
+            .expect("the configuration must be valid");
+        assert_eq!(config.keymap.label(Action::Unpair, true), "x");
+        assert_eq!(config.keymap.label(Action::Quit, true), "^Q");
+
+        let error = Config::parse("toggle_scanning = 'q'").expect_err("`q` already quits");
+        assert!(error.contains("`quit` and `toggle_scanning`"), "{error}");
     }
 }

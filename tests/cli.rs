@@ -25,9 +25,12 @@ fn run(args: &[&str], envs: &[(&str, &str)]) -> Output {
         "FORCE_COLOR",
         "CLICOLOR",
         "SPACECRAFT_THEME",
+        "SPACECRAFT_A11Y",
+        "GTK_MODULES",
     ] {
         command.env_remove(key);
     }
+    command.env("TERM", "xterm");
     for (key, value) in envs {
         command.env(key, value);
     }
@@ -445,4 +448,80 @@ fn bad_theme_names_and_files_are_skipped() {
         .iter()
         .filter(|entry| entry["code"] == "THEME_SKIPPED");
     assert_eq!(skipped.count(), 2);
+}
+
+/// The `--verbose` line that says whether accessible mode is on, and why.
+fn accessibility(args: &[&str], envs: &[(&str, &str)]) -> String {
+    let args = [&["describe", "--json", "--verbose"], args].concat();
+    let out = run(&args, envs);
+    assert!(out.status.success());
+    String::from_utf8_lossy(&out.stderr)
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find(|line| line["diagnostic"]["code"] == "ACCESSIBILITY")
+        .and_then(|line| Some(line["diagnostic"]["message"].as_str()?.to_owned()))
+        .expect("accessible mode must be reported under --verbose")
+}
+
+/// Writes a configuration file that is removed when the test ends.
+struct ConfigFile(std::path::PathBuf);
+
+impl ConfigFile {
+    fn new(name: &str, contents: &str) -> Self {
+        let file = format!("bluetui-{}-{name}.toml", std::process::id());
+        let path = std::env::temp_dir().join(file);
+        std::fs::write(&path, contents).expect("the temporary folder must be writable");
+        Self(path)
+    }
+
+    fn path(&self) -> &str {
+        self.0.to_str().expect("the path must be UTF-8")
+    }
+}
+
+impl Drop for ConfigFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+#[test]
+fn accessible_mode_is_off_until_asked_for() {
+    let config = ConfigFile::new("a11y", "[accessibility]\nenabled = true\n");
+    let with_config = ["--config", config.path()];
+    for (args, envs, expected) in [
+        (&[][..], &[][..], "is off; chosen by the default"),
+        (&["--accessible"], &[], "is on; chosen by a flag"),
+        (
+            &[],
+            &[("SPACECRAFT_A11Y", "1")],
+            "is on; chosen by `SPACECRAFT_A11Y`",
+        ),
+        (&with_config, &[], "is on; chosen by the configuration file"),
+        (
+            &with_config,
+            &[("SPACECRAFT_A11Y", "0")],
+            "is off; chosen by `SPACECRAFT_A11Y`",
+        ),
+        (
+            &["--no-accessible"],
+            &[("SPACECRAFT_A11Y", "1")],
+            "is off; chosen by a flag",
+        ),
+        (&[], &[("TERM", "dumb")], "is on; chosen by a hint"),
+        (&[], &[("NO_COLOR", "1")], "is on; chosen by a hint"),
+        (
+            &[],
+            &[("GTK_MODULES", "x:gail:atk-bridge")],
+            "is on; chosen by a hint",
+        ),
+        (
+            &["--no-accessible"],
+            &[("NO_COLOR", "1")],
+            "is off; chosen by a flag",
+        ),
+    ] {
+        let message = accessibility(args, envs);
+        assert!(message.contains(expected), "{args:?} {envs:?}: {message}");
+    }
 }

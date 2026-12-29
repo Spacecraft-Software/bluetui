@@ -392,7 +392,12 @@ pub fn render<T: Serialize>(
             } else {
                 columns
             };
-            format::human(&value["data"], requested.as_deref().unwrap_or(table), end)
+            format::human(
+                &value["data"],
+                requested.as_deref().unwrap_or(table),
+                end,
+                globals.one_field_per_line,
+            )
         }
     };
     write_stdout(&text)

@@ -7,6 +7,7 @@
 // existing `crate::bluetooth` / `crate::favorite` paths keep resolving.
 pub use bluetui_core::{bluetooth, bluetooth_query, favorite};
 
+pub mod accessibility;
 pub mod agent;
 mod alias;
 pub mod app;
@@ -20,6 +21,8 @@ pub mod event;
 pub mod format;
 pub mod handler;
 mod help;
+pub mod keys;
+pub mod linear;
 pub mod notification;
 pub mod output;
 pub mod requests;

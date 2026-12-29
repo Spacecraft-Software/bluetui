@@ -20,12 +20,16 @@ use crate::theme::Theme;
 use crate::theme_resolution::Resolution;
 
 /// Codes that a [`Diagnostic`] can carry, as documented by `bluetui schema`.
-pub const CODES: [&str; 5] = [
+pub const CODES: [&str; 9] = [
     TUI_FALLBACK,
     OUTPUT_MODE,
     ACTION_APPLIED,
     THEME_RESOLVED,
     THEME_SKIPPED,
+    ACCESSIBILITY,
+    VARIABLE_IGNORED,
+    ACTION_FAILED,
+    INPUT_REJECTED,
 ];
 /// The interactive UI was requested but cannot run here.
 pub const TUI_FALLBACK: &str = "TUI_FALLBACK";
@@ -37,6 +41,14 @@ pub const ACTION_APPLIED: &str = "ACTION_APPLIED";
 pub const THEME_RESOLVED: &str = "THEME_RESOLVED";
 /// A theme name or declaration file could not be used.
 pub const THEME_SKIPPED: &str = "THEME_SKIPPED";
+/// Whether accessible mode is on, and why.
+pub const ACCESSIBILITY: &str = "ACCESSIBILITY";
+/// An environment variable has a value that means nothing.
+pub const VARIABLE_IGNORED: &str = "VARIABLE_IGNORED";
+/// An action in the line-by-line mode failed; the session goes on.
+pub const ACTION_FAILED: &str = "ACTION_FAILED";
+/// A line typed in the line-by-line mode was not understood.
+pub const INPUT_REJECTED: &str = "INPUT_REJECTED";
 
 static THEME: OnceLock<Theme> = OnceLock::new();
 
@@ -163,7 +175,7 @@ pub(crate) fn colors_stderr(mode: OutputMode) -> bool {
 
 /// Renders the shared terminal layout: a tagged line, then an indented hint.
 pub(crate) fn human_lines(severity: Severity, message: &str, hint: &str, color: bool) -> String {
-    let theme = THEME.get_or_init(|| Resolution::from_host(None, None).theme());
+    let theme = THEME.get_or_init(|| Resolution::from_host(None, None, false).theme());
     let tag = paint(severity.tag(), severity.style(theme), color);
     let mut lines = format!("{tag} {}\n", sanitize(message));
     if !hint.is_empty() {

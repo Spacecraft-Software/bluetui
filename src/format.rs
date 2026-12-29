@@ -162,8 +162,12 @@ fn records(data: &Value) -> &[Value] {
 
 /// Renders data for a terminal: a table for a list, or `field: value` lines for
 /// one record. Lines end in `terminator`.
+///
+/// `one_field_per_line` replaces tables with one `field: value` line each and a
+/// blank line between records, because columns mean nothing when read aloud.
 #[must_use]
-pub fn human(data: &Value, columns: &[&str], terminator: char) -> String {
+pub fn human(data: &Value, columns: &[&str], terminator: char, one_field_per_line: bool) -> String {
+    let table = if one_field_per_line { fields } else { table };
     let mut lines = Vec::new();
     match data {
         Value::Array(items) => table(&mut lines, items, columns, ""),
@@ -196,6 +200,26 @@ pub fn human(data: &Value, columns: &[&str], terminator: char) -> String {
         out.push(terminator);
     }
     out
+}
+
+fn fields(lines: &mut Vec<String>, items: &[Value], columns: &[&str], indent: &str) {
+    if items.is_empty() {
+        lines.push(format!("{indent}none"));
+    }
+    for (index, item) in items.iter().enumerate() {
+        if index > 0 {
+            lines.push(String::new());
+        }
+        for column in columns {
+            if let Some(value) = item.get(column) {
+                let name = column
+                    .trim_start_matches("is_")
+                    .trim_end_matches("_percentage")
+                    .replace('_', " ");
+                lines.push(format!("{indent}{name}: {}", cell(value)));
+            }
+        }
+    }
 }
 
 fn table(lines: &mut Vec<String>, items: &[Value], columns: &[&str], indent: &str) {
@@ -291,16 +315,26 @@ mod tests {
             { "is_paired": false, "alias": "x" }
         ]);
         assert_eq!(
-            human(&data, &["alias", "is_paired"], '\n'),
+            human(&data, &["alias", "is_paired"], '\n', false),
             "ALIAS      PAIRED\nBüro \u{fffd}[2J  yes\nx          no\n"
         );
+    }
+
+    #[test]
+    fn records_can_be_read_one_field_at_a_time() {
+        let data = json!([{ "is_paired": true, "alias": "a" }, { "is_paired": false }]);
+        assert_eq!(
+            human(&data, &["alias", "is_paired"], '\n', true),
+            "alias: a\npaired: yes\n\npaired: no\n"
+        );
+        assert_eq!(human(&json!([]), &["alias"], '\n', true), "none\n");
     }
 
     #[test]
     fn one_record_is_field_lines() {
         let data =
             json!({ "name": "hci0", "is_powered": true, "new_devices": [{ "address": "A" }] });
-        let text = human(&data, &["name", "is_powered", "new_devices"], '\n');
+        let text = human(&data, &["name", "is_powered", "new_devices"], '\n', false);
         assert!(text.starts_with("name: hci0\nis_powered: yes\nnew_devices:\n  ADDRESS"));
     }
 }
