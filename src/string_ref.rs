@@ -30,7 +30,7 @@ impl From<&'static str> for StringRef {
 
 impl From<bluer::Error> for StringRef {
     fn from(err: bluer::Error) -> Self {
-        StringRef::Owned(err.to_string())
+        StringRef::Owned(crate::error::explain(&err))
     }
 }
 

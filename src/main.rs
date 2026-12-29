@@ -20,7 +20,7 @@ use bluetui::{
     diagnostic::{self, Diagnostic, Severity},
     error::{AppError, ErrorCode, ExitCode, IntoAppError},
     event::{Event, EventHandler},
-    handler::handle_key_events,
+    handler::{handle_key_events, handle_mouse_event},
     linear,
     output::{self, OutputMode, RawFlags},
     rfkill,
@@ -365,7 +365,11 @@ async fn event_loop(
                 app.focused_block = FocusedBlock::PairedDevices;
             }
 
-            Event::Mouse(_) | Event::Resize(_, _) => {}
+            Event::Mouse(mouse) => {
+                handle_mouse_event(mouse, &mut app, tui.events.sender.clone()).await?;
+            }
+
+            Event::Resize(_, _) => {}
         }
     }
 

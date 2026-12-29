@@ -303,6 +303,10 @@ These are the actions and their default keys.
 @kbd{esc}
 @item switch
 @kbd{tab}, @kbd{shift+tab}
+@item select_no
+@kbd{left}, @kbd{h}
+@item select_yes
+@kbd{right}, @kbd{l}
 @end table
 
 @heading Text fields

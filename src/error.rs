@@ -237,7 +237,64 @@ impl<T> IntoAppError<T> for Result<T, bluer::Error> {
         exit: ExitCode,
         hint: impl Into<String>,
     ) -> Result<T, AppError> {
-        self.map_err(|e| AppError::new(code, exit, e.to_string(), hint))
+        self.map_err(|e| AppError::new(code, exit, explain(&e), hint))
+    }
+}
+
+/// Says what a BlueZ error means, followed by BlueZ's own words.
+///
+/// BlueZ reports a failed connection only as a code such as
+/// `br-connection-page-timeout`.
+#[must_use]
+pub fn explain(error: &bluer::Error) -> String {
+    let code = error.message.as_str();
+    let reason = code
+        .strip_prefix("br-connection-")
+        .or_else(|| code.strip_prefix("le-connection-"));
+    let meaning = match reason {
+        Some("page-timeout" | "timeout") => {
+            "The device did not answer. Check that it is on, in range and not in use elsewhere"
+        }
+        Some("refused" | "aborted-by-remote" | "abort-by-remote") => {
+            "The device refused the connection. It may be connected to something else"
+        }
+        Some("key-missing") => {
+            "The device no longer knows this computer. Unpair it, then pair it again"
+        }
+        Some("busy") => "The device is busy with another connection attempt. Try again",
+        Some("adapter-not-powered") => "The Bluetooth adapter is off",
+        _ => return error.to_string(),
+    };
+    format!("{meaning} ({code})")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn failed(message: &str) -> bluer::Error {
+        bluer::Error {
+            kind: bluer::ErrorKind::Failed,
+            message: message.to_owned(),
+        }
+    }
+
+    #[test]
+    fn connection_codes_are_explained_and_kept() {
+        for (code, expected) in [
+            ("br-connection-page-timeout", "did not answer"),
+            ("le-connection-timeout", "did not answer"),
+            ("br-connection-key-missing", "pair it again"),
+        ] {
+            let text = explain(&failed(code));
+            assert!(text.contains(expected) && text.contains(code), "{text}");
+        }
+    }
+
+    #[test]
+    fn other_errors_are_left_alone() {
+        let error = failed("something else");
+        assert_eq!(explain(&error), error.to_string());
     }
 }
 

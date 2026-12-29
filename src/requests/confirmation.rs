@@ -47,11 +47,17 @@ impl Confirmation {
         Ok(())
     }
 
+    /// Highlights "Yes" or "No" without answering yet.
+    pub fn select(&mut self, confirmed: bool) {
+        self.confirmed = confirmed;
+    }
+
     pub fn toggle_select(&mut self) {
         self.confirmed = !self.confirmed;
     }
 
-    pub fn render(&self, frame: &mut Frame, area: Rect, theme: &Theme) {
+    /// Draws the question and returns where "No" and "Yes" can be clicked.
+    pub fn render(&self, frame: &mut Frame, area: Rect, theme: &Theme) -> [Rect; 2] {
         let block = Layout::vertical([
             Constraint::Fill(1),
             Constraint::Length(8),
@@ -124,6 +130,15 @@ impl Confirmation {
         );
         frame.render_widget(message, message_block);
         frame.render_widget(choice.centered(), choices_block);
+
+        // Each area holds one word and half of the gap between them.
+        let [_, no, yes, _] = choices_block.layout(&Layout::horizontal([
+            Constraint::Fill(1),
+            Constraint::Length(8),
+            Constraint::Length(8),
+            Constraint::Fill(1),
+        ]));
+        [no, yes].map(|area| Rect { height: 1, ..area })
     }
 }
 
@@ -133,6 +148,27 @@ mod tests {
     use insta::assert_snapshot;
     use ratatui::{Terminal, backend::TestBackend};
     use rstest::rstest;
+
+    #[test]
+    fn the_words_are_inside_their_click_areas() {
+        for width in [40, 41, 80, 81, 200] {
+            let mut terminal = Terminal::new(TestBackend::new(width, 24)).unwrap();
+            let mut areas = [Rect::ZERO; 2];
+            terminal
+                .draw(|frame| {
+                    let confirmation = Confirmation::new("a".into(), Address::new(*b"DEADBE"), 1);
+                    areas = confirmation.render(frame, frame.area(), &Theme::steelbore());
+                })
+                .unwrap();
+            for (area, word) in areas.into_iter().zip(["No", "Yes"]) {
+                let text: String = area
+                    .positions()
+                    .map(|position| terminal.backend().buffer()[position].symbol())
+                    .collect();
+                assert_eq!(text.trim(), word, "width {width}");
+            }
+        }
+    }
 
     #[rstest]
     fn render(

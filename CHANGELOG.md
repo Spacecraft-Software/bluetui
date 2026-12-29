@@ -70,6 +70,13 @@ Based on upstream v0.8.3.
 - The selected button in dialogs was hard to read (1.6:1 contrast). Every text
   color now has at least 4.5:1 in every theme.
 - Notifications and the rename dialog now use the theme's background.
+- "No" and "Yes" in dialogs can be chosen with the arrow keys, `h` and `l`, or a
+  mouse click. Only `Tab` worked, and its symbol in the help line looked like
+  arrows.
+- Unpairing removes the device named in the question, even if the list changes
+  order while the question is open.
+- A failed connection says what is wrong instead of only giving BlueZ's code, and
+  errors stay on screen for 8 seconds instead of 2.
 - One bad line in the favorites file no longer discards the other favorites.
 
 ### Security

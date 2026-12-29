@@ -66,10 +66,15 @@ impl Notification {
         level: NotificationLevel,
         sender: UnboundedSender<Event>,
     ) -> AppResult<()> {
+        // In ticks of one second. An error has to stay long enough to be read.
+        let ttl = match level {
+            NotificationLevel::Error | NotificationLevel::Warning => 8,
+            NotificationLevel::Info => 2,
+        };
         let notif = Notification {
             message,
             level,
-            ttl: 2,
+            ttl,
         };
 
         sender.send(Event::Notification(notif))?;

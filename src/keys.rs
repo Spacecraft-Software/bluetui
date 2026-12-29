@@ -35,6 +35,10 @@ pub enum Action {
     Cancel,
     /// Move between the choices or fields of a dialog.
     Switch,
+    /// Highlight the choice on the left of a question.
+    SelectNo,
+    /// Highlight the choice on the right of a question.
+    SelectYes,
     Copy,
     Cut,
     Paste,
@@ -79,9 +83,9 @@ impl Context {
         use Action::{
             Activate, Cancel, Confirm, Copy, CursorLeft, CursorRight, Cut, DeleteBackward,
             DeleteForward, DeleteLine, DeleteToEnd, DeleteWordBackward, DeleteWordForward, Down,
-            LineEnd, LineStart, NextPane, Paste, PreviousPane, Quit, Rename, Save, Switch,
-            ToggleDiscovery, ToggleFavorite, TogglePairing, TogglePower, ToggleScanning,
-            ToggleTrust, Undo, Unpair, Up, WordLeft, WordRight, Yank,
+            LineEnd, LineStart, NextPane, Paste, PreviousPane, Quit, Rename, Save, SelectNo,
+            SelectYes, Switch, ToggleDiscovery, ToggleFavorite, TogglePairing, TogglePower,
+            ToggleScanning, ToggleTrust, Undo, Unpair, Up, WordLeft, WordRight, Yank,
         };
         const PANE: [Action; 6] = [Quit, NextPane, PreviousPane, Down, Up, ToggleScanning];
         const DIALOG: [Action; 3] = [Confirm, Cancel, Switch];
@@ -92,7 +96,7 @@ impl Context {
                 &[Activate, Unpair, ToggleTrust, ToggleFavorite, Rename],
             ),
             Self::NewDevices => (&PANE, &[Activate]),
-            Self::Dialog => (&DIALOG, &[]),
+            Self::Dialog => (&DIALOG, &[SelectNo, SelectYes]),
             Self::Text => (
                 &DIALOG,
                 &[
@@ -122,7 +126,7 @@ impl Context {
 }
 
 /// The keys of every action unless the configuration says otherwise.
-const DEFAULTS: [(Action, &[&str]); 35] = [
+const DEFAULTS: [(Action, &[&str]); 37] = [
     (Action::Quit, &["q", "ctrl+c"]),
     (Action::NextPane, &["tab", "l"]),
     (Action::PreviousPane, &["shift+tab", "h"]),
@@ -140,6 +144,8 @@ const DEFAULTS: [(Action, &[&str]); 35] = [
     (Action::Confirm, &["enter"]),
     (Action::Cancel, &["esc"]),
     (Action::Switch, &["tab", "shift+tab"]),
+    (Action::SelectNo, &["left", "h"]),
+    (Action::SelectYes, &["right", "l"]),
     (Action::Copy, &["ctrl+c"]),
     (Action::Cut, &["ctrl+x"]),
     (Action::Paste, &["ctrl+v"]),
@@ -510,6 +516,19 @@ mod tests {
         let x = press(KeyCode::Char('x'), KeyModifiers::NONE);
         assert_eq!(keymap.action(Context::Dialog, &x), Some(Action::Cancel));
         assert_eq!(keymap.action(Context::Text, &x), None);
+    }
+
+    #[test]
+    fn arrows_choose_in_dialogs_and_move_the_cursor_in_text() {
+        let keymap = Keymap::default();
+        for (code, choice, cursor) in [
+            (KeyCode::Left, Action::SelectNo, Action::CursorLeft),
+            (KeyCode::Right, Action::SelectYes, Action::CursorRight),
+        ] {
+            let pressed = press(code, KeyModifiers::NONE);
+            assert_eq!(keymap.action(Context::Dialog, &pressed), Some(choice));
+            assert_eq!(keymap.action(Context::Text, &pressed), Some(cursor));
+        }
     }
 
     #[test]

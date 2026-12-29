@@ -163,7 +163,7 @@ background = "theme"
 | Where | Actions for `[keys]` |
 |-------|----------------------|
 | Main screen | `quit`, `next_pane`, `previous_pane`, `down`, `up`, `toggle_scanning`, `toggle_pairing`, `toggle_power`, `toggle_discovery`, `activate`, `unpair`, `toggle_trust`, `toggle_favorite`, `rename` |
-| Dialogs | `confirm`, `cancel`, `switch` |
+| Dialogs | `confirm`, `cancel`, `switch`, `select_no`, `select_yes` |
 | Text fields | `copy`, `cut`, `paste`, `undo`, `save`, `cursor_left`, `cursor_right`, `word_left`, `word_right`, `line_start`, `line_end`, `delete_backward`, `delete_forward`, `delete_word_backward`, `delete_word_forward`, `delete_line`, `delete_to_end`, `yank` |
 
 The [manual](doc/bluetui.texi) lists the default keys. A key is a character

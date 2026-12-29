@@ -37,7 +37,14 @@ impl Help {
         let confirm = one(Action::Confirm);
         let cancel = one(Action::Cancel);
         let tab = one(Action::NextPane);
-        let switch = one(Action::Switch);
+        // The Tab symbol looks like a pair of arrows, so dialogs spell it out.
+        let switch = Span::from(keys.label(Action::Switch, true)).bold();
+        let choose = Span::from(
+            [Action::SelectNo, Action::SelectYes]
+                .map(|action| keys.label(action, config.ascii))
+                .join("/"),
+        )
+        .bold();
         let edit = Span::from(
             [Action::Copy, Action::Cut, Action::Paste, Action::Undo]
                 .map(|action| keys.label(action, config.ascii))
@@ -185,8 +192,8 @@ impl Help {
                     cancel,
                     Span::from(" Discard"),
                     Span::from(" | "),
-                    switch,
-                    Span::from(" Nav"),
+                    choose,
+                    Span::from(" Choose"),
                 ])]
             }
             FocusedBlock::EnterPinCode | FocusedBlock::EnterPasskey => {

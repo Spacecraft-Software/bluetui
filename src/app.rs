@@ -69,6 +69,11 @@ pub struct App {
     pub favorite_devices: Vec<Address>,
     pub new_devices_state: TableState,
     pub focused_block: FocusedBlock,
+    /// The device the unpair question is about. The list can change order while
+    /// the question is open, so a position in it is not enough.
+    pub unpair_target: Option<Address>,
+    /// Where "No" and "Yes" of the open question can be clicked.
+    pub choice_areas: Option<[Rect; 2]>,
     pub new_alias: Input,
     pub config: Arc<Config>,
     pub requests: Requests,
@@ -140,6 +145,8 @@ impl App {
             favorite_devices,
             new_devices_state: TableState::default(),
             focused_block: FocusedBlock::PairedDevices,
+            unpair_target: None,
+            choice_areas: None,
             new_alias: Input::default(),
             config,
             requests: Requests::default(),
@@ -609,7 +616,13 @@ impl App {
         }
     }
 
-    fn render_unpair_confirmation(&self, confirm: bool, frame: &mut Frame, area: Rect) {
+    /// Draws the question and returns where "No" and "Yes" can be clicked.
+    fn render_unpair_confirmation(
+        &self,
+        confirm: bool,
+        frame: &mut Frame,
+        area: Rect,
+    ) -> Option<[Rect; 2]> {
         let center_area = area.centered(Constraint::Max(70), Constraint::Length(6));
         frame.render_widget(Clear, center_area);
 
@@ -632,18 +645,17 @@ impl App {
             .and_then(|index| self.controllers.get(index))
         else {
             frame.render_widget("Trying to unpair with no controller selected!", inside_area);
-            return;
+            return None;
         };
 
-        // The device list is refreshed while the popup is open, so the
-        // selection may point past the end.
+        // The device list is refreshed while the popup is open, so the device
+        // may be gone.
         let Some(device) = self
-            .paired_devices_state
-            .selected()
-            .and_then(|index| controller.paired_devices.get(index))
+            .unpair_target
+            .and_then(|address| controller.paired_devices.iter().find(|d| d.addr == address))
         else {
             frame.render_widget("No device selected for unpairing.", inside_area);
-            return;
+            return None;
         };
 
         let device_alias = &device.alias;
@@ -670,12 +682,14 @@ impl App {
         };
         frame.render_widget(no.style(no_style), no_block);
         frame.render_widget(yes.style(yes_style), yes_block);
+        Some([no_block, yes_block])
     }
 
     pub fn render(&mut self, frame: &mut Frame) {
         // Paint the themed canvas (Void Navy by default) before any widget.
         let canvas = self.area(frame);
         frame.render_widget(Block::default().style(self.theme.base()), canvas);
+        self.choice_areas = None;
 
         if let Some(selected_controller_index) = self.controller_state.selected() {
             let render_new_devices = {
@@ -745,12 +759,12 @@ impl App {
 
             // Request Confirmation
             if let Some(req) = &self.requests.confirmation {
-                req.render(frame, popup_area, &self.theme);
+                self.choice_areas = Some(req.render(frame, popup_area, &self.theme));
             }
 
             // Unpair Confirmation
             if let FocusedBlock::UnpairConfirmation { confirm } = self.focused_block {
-                self.render_unpair_confirmation(confirm, frame, popup_area);
+                self.choice_areas = self.render_unpair_confirmation(confirm, frame, popup_area);
             }
 
             // Request to enter pin code

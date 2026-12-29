@@ -12,8 +12,9 @@ use crate::event::Event;
 use crate::keys::{Action, Context};
 use crate::notification::{Notification, NotificationLevel};
 use crate::text_edit::{self, Outcome};
-use crossterm::event::KeyEvent;
+use crossterm::event::{KeyEvent, MouseButton, MouseEvent, MouseEventKind};
 use futures::StreamExt;
+use ratatui::layout::Position;
 use tokio::sync::mpsc::UnboundedSender;
 
 /// Applies the device-rename input as the selected device's new alias, then
@@ -184,6 +185,58 @@ async fn pair(app: &mut App, sender: UnboundedSender<Event>) {
     }
 }
 
+/// Removes the device that the open unpair question is about.
+async fn unpair(app: &mut App, sender: UnboundedSender<Event>) {
+    let target = app
+        .controller_state
+        .selected()
+        .and_then(|index| app.controllers.get(index))
+        .zip(app.unpair_target);
+    if let Some((controller, address)) = target {
+        let _ = match controller.adapter.remove_device(address).await {
+            Ok(()) => Notification::send("Device unpaired".into(), NotificationLevel::Info, sender),
+            Err(e) => Notification::send(e.into(), NotificationLevel::Error, sender),
+        };
+    }
+    app.unpair_target = None;
+    app.focused_block = FocusedBlock::PairedDevices;
+}
+
+/// Answers an open yes-or-no question when one of its choices is clicked.
+///
+/// # Errors
+///
+/// Returns an error when the answer cannot reach the pairing agent.
+pub async fn handle_mouse_event(
+    mouse: MouseEvent,
+    app: &mut App,
+    sender: UnboundedSender<Event>,
+) -> AppResult<()> {
+    if mouse.kind != MouseEventKind::Down(MouseButton::Left) {
+        return Ok(());
+    }
+    let position = Position::new(mouse.column, mouse.row);
+    let Some(choice) = app
+        .choice_areas
+        .and_then(|areas| areas.iter().position(|area| area.contains(position)))
+    else {
+        return Ok(());
+    };
+    let yes = choice == 1;
+    match app.focused_block {
+        FocusedBlock::RequestConfirmation => {
+            if let Some(confirmation) = &mut app.requests.confirmation {
+                confirmation.select(yes);
+                confirmation.submit(&app.auth_agent).await?;
+            }
+        }
+        FocusedBlock::UnpairConfirmation { .. } if yes => unpair(app, sender).await,
+        FocusedBlock::UnpairConfirmation { .. } => app.focused_block = FocusedBlock::PairedDevices,
+        _ => {}
+    }
+    Ok(())
+}
+
 pub async fn handle_key_events(
     key_event: KeyEvent,
     app: &mut App,
@@ -230,6 +283,11 @@ pub async fn handle_key_events(
             Some(Action::Switch) => {
                 if let Some(confirmation) = &mut app.requests.confirmation {
                     confirmation.toggle_select();
+                }
+            }
+            Some(choice @ (Action::SelectNo | Action::SelectYes)) => {
+                if let Some(confirmation) = &mut app.requests.confirmation {
+                    confirmation.select(choice == Action::SelectYes);
                 }
             }
             Some(Action::Cancel) => {
@@ -290,38 +348,15 @@ pub async fn handle_key_events(
         FocusedBlock::UnpairConfirmation { ref mut confirm } => match action {
             Some(Action::Cancel) => app.focused_block = FocusedBlock::PairedDevices,
             Some(Action::Switch) => *confirm = !*confirm,
+            Some(Action::SelectNo) => *confirm = false,
+            Some(Action::SelectYes) => *confirm = true,
             Some(Action::Confirm) => {
                 if !*confirm {
                     // the user chose to cancel unpairing
                     app.focused_block = FocusedBlock::PairedDevices;
                     return Ok(());
                 }
-                if let Some(selected_controller) = app.controller_state.selected() {
-                    let controller = &app.controllers[selected_controller];
-                    if let Some(index) = app.paired_devices_state.selected() {
-                        let Some(device) = controller.paired_devices.get(index) else {
-                            app.focused_block = FocusedBlock::PairedDevices;
-                            return Ok(());
-                        };
-                        match controller.adapter.remove_device(device.addr).await {
-                            Ok(()) => {
-                                let _ = Notification::send(
-                                    "Device unpaired".into(),
-                                    NotificationLevel::Info,
-                                    sender.clone(),
-                                );
-                                app.focused_block = FocusedBlock::PairedDevices;
-                            }
-                            Err(e) => {
-                                let _ = Notification::send(
-                                    e.into(),
-                                    NotificationLevel::Error,
-                                    sender.clone(),
-                                );
-                            }
-                        }
-                    }
-                }
+                unpair(app, sender).await;
             }
             _ => {}
         },
@@ -539,6 +574,15 @@ pub async fn handle_key_events(
                             match action {
                                 // Unpair
                                 Some(Action::Unpair) => {
+                                    app.unpair_target = app
+                                        .controller_state
+                                        .selected()
+                                        .and_then(|index| app.controllers.get(index))
+                                        .zip(app.paired_devices_state.selected())
+                                        .and_then(|(controller, index)| {
+                                            controller.paired_devices.get(index)
+                                        })
+                                        .map(|device| device.addr);
                                     app.focused_block =
                                         FocusedBlock::UnpairConfirmation { confirm: false }
                                 }
