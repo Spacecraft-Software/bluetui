@@ -727,6 +727,7 @@ fn global_flags() -> Value {
         "--quiet",
         "--no-color",
         "--color",
+        "--theme",
         "--absolute-time",
         "--print0",
         "--yes",

@@ -28,6 +28,7 @@ pub mod spinner;
 pub mod string_ref;
 pub mod text_edit;
 pub mod theme;
+pub mod theme_resolution;
 pub mod time;
 pub mod tui;
 pub mod ui;

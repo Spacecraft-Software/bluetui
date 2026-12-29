@@ -38,7 +38,8 @@ pub fn render_set_alias(
     frame.render_widget(
         Block::bordered()
             .border_type(BorderType::Thick)
-            .border_style(theme.dialog_border()),
+            .border_style(theme.dialog_border())
+            .style(theme.base()),
         center_cutout,
     );
 

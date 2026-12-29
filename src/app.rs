@@ -81,7 +81,11 @@ pub struct App {
 }
 
 impl App {
-    pub async fn new(config: Arc<Config>, sender: UnboundedSender<Event>) -> AppResult<Self> {
+    pub async fn new(
+        config: Arc<Config>,
+        theme: Theme,
+        sender: UnboundedSender<Event>,
+    ) -> AppResult<Self> {
         let session = Arc::new(bluer::Session::new().await?);
 
         let auth_agent = AuthAgent::new(sender.clone());
@@ -123,8 +127,6 @@ impl App {
         } else {
             controller_state.select(Some(0));
         }
-
-        let theme = config.theme.to_theme();
 
         Ok(Self {
             running: true,
@@ -236,14 +238,14 @@ impl App {
                         if self.focused_block == FocusedBlock::Adapter {
                             self.theme.focused_title()
                         } else {
-                            Style::default()
+                            self.theme.unfocused_title()
                         }
                     })
                     .border_style({
                         if self.focused_block == FocusedBlock::Adapter {
                             self.theme.focused_border()
                         } else {
-                            Style::default()
+                            self.theme.unfocused_border()
                         }
                     })
                     .border_type({
@@ -455,13 +457,13 @@ impl App {
                     .title_style(if self.focused_block == FocusedBlock::PairedDevices {
                         self.theme.focused_title()
                     } else {
-                        Style::default()
+                        self.theme.unfocused_title()
                     })
                     .border_style({
                         if self.focused_block == FocusedBlock::PairedDevices {
                             self.theme.focused_border()
                         } else {
-                            Style::default()
+                            self.theme.unfocused_border()
                         }
                     })
                     .border_type({
@@ -530,8 +532,8 @@ impl App {
             .header(
                 Row::new(if self.focused_block == FocusedBlock::NewDevices {
                     [
-                        "Address".fg(self.theme.accent).into_centered_line(),
-                        "Name".fg(self.theme.accent).into_centered_line(),
+                        Line::styled("Address", self.theme.focused_header()).centered(),
+                        Line::styled("Name", self.theme.focused_header()).centered(),
                     ]
                 } else {
                     [
@@ -557,12 +559,12 @@ impl App {
                     .title_style(if self.focused_block == FocusedBlock::NewDevices {
                         self.theme.focused_title()
                     } else {
-                        Style::default()
+                        self.theme.unfocused_title()
                     })
                     .border_style(if self.focused_block == FocusedBlock::NewDevices {
                         self.theme.focused_border()
                     } else {
-                        Style::default()
+                        self.theme.unfocused_border()
                     })
                     .border_type(if self.focused_block == FocusedBlock::NewDevices {
                         BorderType::Thick

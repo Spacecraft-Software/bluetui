@@ -51,7 +51,7 @@ impl Notification {
             .block(
                 Block::default()
                     .borders(Borders::ALL)
-                    .style(Style::default())
+                    .style(theme.base())
                     .border_type(BorderType::Thick)
                     .border_style(Style::default().fg(color)),
             );

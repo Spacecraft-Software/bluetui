@@ -9,23 +9,43 @@
 //! floor decides which diagnostics are written; errors always are.
 
 use std::io::IsTerminal;
+use std::sync::OnceLock;
 
-use ratatui::style::Color;
+use ratatui::style::{Color, Modifier, Style};
 use serde::Serialize;
 
 use crate::cli::GlobalFlags;
-use crate::notification::NotificationLevel;
 use crate::output::{OutputMode, is_agent_env};
 use crate::theme::Theme;
+use crate::theme_resolution::Resolution;
 
 /// Codes that a [`Diagnostic`] can carry, as documented by `bluetui schema`.
-pub const CODES: [&str; 3] = [TUI_FALLBACK, OUTPUT_MODE, ACTION_APPLIED];
+pub const CODES: [&str; 5] = [
+    TUI_FALLBACK,
+    OUTPUT_MODE,
+    ACTION_APPLIED,
+    THEME_RESOLVED,
+    THEME_SKIPPED,
+];
 /// The interactive UI was requested but cannot run here.
 pub const TUI_FALLBACK: &str = "TUI_FALLBACK";
 /// Which output mode was chosen, and why.
 pub const OUTPUT_MODE: &str = "OUTPUT_MODE";
 /// A write command changed state.
 pub const ACTION_APPLIED: &str = "ACTION_APPLIED";
+/// Which theme was chosen, and why.
+pub const THEME_RESOLVED: &str = "THEME_RESOLVED";
+/// A theme name or declaration file could not be used.
+pub const THEME_SKIPPED: &str = "THEME_SKIPPED";
+
+static THEME: OnceLock<Theme> = OnceLock::new();
+
+/// Sets the theme for messages. Until then, messages use the theme that this
+/// machine declares, because an error can come before the flags are known.
+pub fn set_theme(theme: Theme) {
+    // A second call has no effect: the theme does not change during a run.
+    let _ = THEME.set(theme);
+}
 
 /// Message severity, ordered from least to most severe.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -65,13 +85,14 @@ impl Severity {
         }
     }
 
-    fn color(self, theme: &Theme) -> Color {
-        match self {
-            Self::Info => theme.info,
-            Self::Ok => theme.success,
-            Self::Warn => theme.notification(&NotificationLevel::Warning),
-            Self::Error => theme.error,
-        }
+    fn style(self, theme: &Theme) -> Style {
+        let (color, modifier) = match self {
+            Self::Info => (theme.structure, Modifier::empty()),
+            Self::Ok => (theme.success, Modifier::empty()),
+            Self::Warn => (theme.warning, Modifier::BOLD),
+            Self::Error => (theme.error, Modifier::BOLD),
+        };
+        Style::new().fg(color).add_modifier(modifier)
     }
 }
 
@@ -142,19 +163,30 @@ pub(crate) fn colors_stderr(mode: OutputMode) -> bool {
 
 /// Renders the shared terminal layout: a tagged line, then an indented hint.
 pub(crate) fn human_lines(severity: Severity, message: &str, hint: &str, color: bool) -> String {
-    let theme = Theme::steelbore();
-    let tag = paint(severity.tag(), severity.color(&theme), color);
+    let theme = THEME.get_or_init(|| Resolution::from_host(None, None).theme());
+    let tag = paint(severity.tag(), severity.style(theme), color);
     let mut lines = format!("{tag} {}\n", sanitize(message));
     if !hint.is_empty() {
-        let hint = paint(&format!("hint: {}", sanitize(hint)), theme.accent, color);
+        let hint = paint(
+            &format!("hint: {}", sanitize(hint)),
+            Style::new().fg(theme.accent),
+            color,
+        );
         lines.extend(["  ", &hint, "\n"]);
     }
     lines
 }
 
-fn paint(text: &str, color: Color, enabled: bool) -> String {
-    match color {
-        Color::Rgb(r, g, b) if enabled => format!("\x1b[1;38;2;{r};{g};{b}m{text}\x1b[0m"),
+fn paint(text: &str, style: Style, enabled: bool) -> String {
+    let bold = if style.add_modifier.contains(Modifier::BOLD) {
+        "1;"
+    } else {
+        ""
+    };
+    match style.fg {
+        Some(Color::Rgb(r, g, b)) if enabled => {
+            format!("\x1b[{bold}38;2;{r};{g};{b}m{text}\x1b[0m")
+        }
         _ => text.to_owned(),
     }
 }

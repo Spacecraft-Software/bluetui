@@ -24,6 +24,7 @@ fn run(args: &[&str], envs: &[(&str, &str)]) -> Output {
         "NO_COLOR",
         "FORCE_COLOR",
         "CLICOLOR",
+        "SPACECRAFT_THEME",
     ] {
         command.env_remove(key);
     }
@@ -387,4 +388,61 @@ fn every_command_has_examples_and_attribution_in_its_help() {
         assert!(examples.contains("--json"), "{name}");
         assert!(examples.contains("Mohamed Hammad"), "{name}");
     }
+}
+
+// --- Theme (PRD M5) ---
+
+/// Runs `describe` verbosely with an isolated configuration directory, and
+/// returns the diagnostics.
+fn theme_diagnostics(args: &[&str], envs: &[(&str, &str)], config_home: &str) -> Vec<Value> {
+    let mut all = vec!["describe", "-v"];
+    all.extend(args);
+    let mut environment = vec![("XDG_CONFIG_HOME", config_home)];
+    environment.extend(envs);
+    let out = run(&all, &environment);
+    assert!(out.status.success());
+    String::from_utf8(out.stderr)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap()["diagnostic"].clone())
+        .collect()
+}
+
+fn resolved_theme(diagnostics: &[Value]) -> &str {
+    diagnostics
+        .iter()
+        .find(|entry| entry["code"] == "THEME_RESOLVED")
+        .and_then(|entry| entry["message"].as_str())
+        .expect("the theme must be reported")
+}
+
+#[test]
+fn theme_choice_is_reported() {
+    let home = env!("CARGO_TARGET_TMPDIR");
+    let environment = ("SPACECRAFT_THEME", "tokyonight");
+    let found = theme_diagnostics(&[], &[environment], home);
+    assert!(resolved_theme(&found).contains("`tokyonight`"));
+
+    let found = theme_diagnostics(&["--theme", "steelbore-dawn"], &[environment], home);
+    assert!(resolved_theme(&found).contains("`steelbore-dawn`"));
+
+    let found = theme_diagnostics(&[], &[environment, ("NO_COLOR", "1")], home);
+    assert!(resolved_theme(&found).contains("`steelbore-mono`"));
+}
+
+#[test]
+fn bad_theme_names_and_files_are_skipped() {
+    let home = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("bad-declaration");
+    std::fs::create_dir_all(home.join("steelbore")).unwrap();
+    std::fs::write(home.join("steelbore/theme.toml"), "[theme]\nbogus = 1\n").unwrap();
+    let found = theme_diagnostics(
+        &["--theme", "nope"],
+        &[("SPACECRAFT_THEME", "tokyonight")],
+        home.to_str().unwrap(),
+    );
+    assert!(resolved_theme(&found).contains("`tokyonight`"));
+    let skipped = found
+        .iter()
+        .filter(|entry| entry["code"] == "THEME_SKIPPED");
+    assert_eq!(skipped.count(), 2);
 }

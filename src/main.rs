@@ -22,6 +22,8 @@ use bluetui::{
     handler::handle_key_events,
     output::{self, OutputMode, RawFlags},
     rfkill,
+    theme::Theme,
+    theme_resolution::Resolution,
     tui::Tui,
 };
 use clap::{Parser, error::ErrorKind};
@@ -53,6 +55,8 @@ async fn main() -> ProcessExitCode {
     }
 
     let floor = Severity::floor(globals);
+    let config = Config::new(globals.config_path.clone());
+    let theme = resolve_theme(globals, config.as_ref().ok(), mode, floor, command);
     if resolution.explore_unavailable {
         Diagnostic::new(
             Severity::Warn,
@@ -79,12 +83,45 @@ async fn main() -> ProcessExitCode {
         Some(command) => bluetui::commands::dispatch(command, globals, mode)
             .await
             .unwrap_or_else(|error| error.emit(mode)),
-        None => run_default(globals, mode).await,
+        None => run_default(globals, mode, config, theme).await,
     })
 }
 
 fn exit(code: i32) -> ProcessExitCode {
     ProcessExitCode::from(u8::try_from(code).unwrap_or(1))
+}
+
+/// Picks the theme and reports how, then uses it for messages as well.
+fn resolve_theme(
+    globals: &cli::GlobalFlags,
+    config: Option<&Config>,
+    mode: OutputMode,
+    floor: Severity,
+    command: &str,
+) -> Theme {
+    let configured = config.and_then(|config| config.theme.name.as_deref());
+    let resolution = Resolution::from_host(Some(globals), configured);
+    diagnostic::set_theme(resolution.theme());
+    // Machine output has no colors, so a skipped theme matters only on request.
+    if !mode.is_machine() || floor == Severity::Info {
+        for note in &resolution.skipped {
+            Diagnostic::new(Severity::Warn, diagnostic::THEME_SKIPPED, note, command)
+                .emit(mode, floor);
+        }
+    }
+    Diagnostic::new(
+        Severity::Info,
+        diagnostic::THEME_RESOLVED,
+        format!(
+            "theme `{}` is in use; palette chosen by {}, variant by {}",
+            resolution.slug(),
+            resolution.source,
+            resolution.overlay
+        ),
+        command,
+    )
+    .emit(mode, floor);
+    resolution.theme()
 }
 
 /// Handles everything clap does not return as parsed arguments: `--help`,
@@ -113,9 +150,14 @@ fn unparsed(error: &clap::Error, raw: &[OsString]) -> i32 {
 
 /// Handles the no-subcommand case: launch the TUI on an interactive terminal,
 /// otherwise emit a structured error (an agent or pipe cannot drive the TUI).
-async fn run_default(globals: &cli::GlobalFlags, mode: OutputMode) -> i32 {
+async fn run_default(
+    globals: &cli::GlobalFlags,
+    mode: OutputMode,
+    config: Result<Config, AppError>,
+    theme: Theme,
+) -> i32 {
     if mode.is_human() || mode.is_tui() {
-        match run_tui(globals).await {
+        match run_tui(globals, config, theme).await {
             Ok(()) => ExitCode::Success.as_i32(),
             Err(error) => error.or_command("bluetui").emit(mode),
         }
@@ -132,11 +174,19 @@ async fn run_default(globals: &cli::GlobalFlags, mode: OutputMode) -> i32 {
 }
 
 /// Sets up the terminal, runs the event loop, and restores the terminal.
-async fn run_tui(globals: &cli::GlobalFlags) -> Result<(), AppError> {
+async fn run_tui(
+    globals: &cli::GlobalFlags,
+    config: Result<Config, AppError>,
+    theme: Theme,
+) -> Result<(), AppError> {
     rfkill::check()?;
 
-    let mut config = Config::new(globals.config_path.clone())?;
+    let mut config = config?;
     config.ascii |= globals.ascii;
+    let theme = config.theme.customize(theme);
+    // crossterm drops every color under `NO_COLOR`; a theme that was named with
+    // its variant outranks that, and `--no-color` must work without it.
+    crossterm::style::force_color_output(!theme.is_mono());
     let config = Arc::new(config);
 
     let backend = CrosstermBackend::new(io::stdout());
@@ -146,7 +196,7 @@ async fn run_tui(globals: &cli::GlobalFlags) -> Result<(), AppError> {
 
     // Restore the terminal on every path out, then report what went wrong.
     let result = match tui.init() {
-        Ok(()) => event_loop(&mut tui, config).await,
+        Ok(()) => event_loop(&mut tui, config, theme).await,
         Err(error) => Err(error.into()),
     };
     tui.exit()?;
@@ -157,8 +207,9 @@ async fn run_tui(globals: &cli::GlobalFlags) -> Result<(), AppError> {
 async fn event_loop(
     tui: &mut Tui<CrosstermBackend<io::Stdout>>,
     config: Arc<Config>,
+    theme: Theme,
 ) -> Result<(), AppError> {
-    let mut app = App::new(config.clone(), tui.events.sender.clone())
+    let mut app = App::new(config.clone(), theme, tui.events.sender.clone())
         .await
         .into_app(
             ErrorCode::BluetoothUnavailable,

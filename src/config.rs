@@ -159,75 +159,66 @@ impl Default for PairedDevice {
 /// The `[theme]` configuration section (Standard §11.1).
 ///
 /// All fields default, so existing configs without a `[theme]` table keep
-/// working. `background` chooses the canvas; the optional per-token hex
-/// overrides let a user retheme without touching application logic.
+/// working. `name` picks a registered theme, `background` chooses whether its
+/// canvas is painted, and the hex values override single role tokens.
 #[derive(Deserialize, Debug, Default)]
 pub struct ThemeConfig {
-    #[serde(default, deserialize_with = "deserialize_background")]
+    pub name: Option<String>,
+    #[serde(default)]
     pub background: BackgroundChoice,
-
-    #[serde(default)]
-    pub foreground: Option<HexColor>,
-
-    #[serde(default)]
-    pub accent: Option<HexColor>,
-
-    #[serde(default)]
-    pub success: Option<HexColor>,
-
-    #[serde(default)]
-    pub error: Option<HexColor>,
-
-    #[serde(default)]
-    pub info: Option<HexColor>,
-
-    #[serde(default)]
     pub surface: Option<HexColor>,
+    pub surface_alt: Option<HexColor>,
+    pub foreground: Option<HexColor>,
+    pub accent: Option<HexColor>,
+    /// Older configurations call this token `info`.
+    #[serde(alias = "info")]
+    pub structure: Option<HexColor>,
+    pub success: Option<HexColor>,
+    pub error: Option<HexColor>,
+    pub warning: Option<HexColor>,
+    pub focus: Option<HexColor>,
+    pub border: Option<HexColor>,
 }
 
 impl ThemeConfig {
-    /// Builds the resolved [`Theme`], starting from the canonical Steelbore
-    /// theme (with the chosen background) and applying any per-token overrides.
+    /// Applies the background choice and the per-token overrides to `theme`.
+    /// The mono theme is left alone, because it exists to avoid color.
     #[must_use]
-    pub fn to_theme(&self) -> Theme {
-        let base = match self.background {
-            BackgroundChoice::Navy => Theme::steelbore(),
-            BackgroundChoice::Terminal => Theme::steelbore_terminal_bg(),
-        };
-        Theme {
-            foreground: self.foreground.map_or(base.foreground, |c| c.0),
-            accent: self.accent.map_or(base.accent, |c| c.0),
-            success: self.success.map_or(base.success, |c| c.0),
-            error: self.error.map_or(base.error, |c| c.0),
-            info: self.info.map_or(base.info, |c| c.0),
-            surface: self.surface.map_or(base.surface, |c| c.0),
-            ..base
+    pub fn customize(&self, mut theme: Theme) -> Theme {
+        if theme.is_mono() {
+            return theme;
         }
+        theme.paint_background = matches!(self.background, BackgroundChoice::Theme);
+        for (token, choice) in [
+            (&mut theme.surface, self.surface),
+            (&mut theme.surface_alt, self.surface_alt),
+            (&mut theme.foreground, self.foreground),
+            (&mut theme.accent, self.accent),
+            (&mut theme.structure, self.structure),
+            (&mut theme.success, self.success),
+            (&mut theme.error, self.error),
+            (&mut theme.warning, self.warning),
+            (&mut theme.focus, self.focus),
+            (&mut theme.border, self.border),
+        ] {
+            if let Some(HexColor(color)) = choice {
+                *token = color;
+            }
+        }
+        theme
     }
 }
 
 /// Canvas background choice for the `[theme]` section.
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Deserialize, Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
 pub enum BackgroundChoice {
-    /// Void Navy (`#000027`), the Standard-mandated default.
+    /// The canvas of the theme in use. Older configurations call this `navy`.
     #[default]
-    Navy,
+    #[serde(alias = "navy")]
+    Theme,
     /// Inherit the terminal's own background.
     Terminal,
-}
-
-fn deserialize_background<'de, D>(deserializer: D) -> Result<BackgroundChoice, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    let value = String::deserialize(deserializer)?;
-    match value.as_str() {
-        "navy" => Ok(BackgroundChoice::Navy),
-        "terminal" => Ok(BackgroundChoice::Terminal),
-        other => Err(de::Error::custom(format!(
-            "unknown background {other:?}; valid values: navy, terminal"
-        ))),
-    }
 }
 
 /// A `#RRGGBB` hex color usable as a per-token theme override.
@@ -240,7 +231,7 @@ impl Visitor<'_> for HexColorVisitor {
     type Value = HexColor;
 
     fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
-        formatter.write_str(r##"a hex color string like "#D98E32""##)
+        formatter.write_str(r##"a hex color string like "#FF5E00""##)
     }
 
     fn visit_str<E>(self, value: &str) -> Result<Self::Value, E>
@@ -386,5 +377,30 @@ impl Config {
                 "bluetui --help",
             )
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn older_theme_settings_still_work() {
+        let config: Config =
+            toml::from_str("[theme]\nbackground = 'navy'\ninfo = '#010203'\naccent = '#040506'")
+                .expect("the configuration must be valid");
+        let theme = config.theme.customize(Theme::steelbore());
+        assert!(theme.paint_background);
+        assert_eq!(theme.structure, Color::Rgb(1, 2, 3));
+        assert_eq!(theme.accent, Color::Rgb(4, 5, 6));
+        assert_eq!(theme.foreground, Theme::steelbore().foreground);
+    }
+
+    #[test]
+    fn terminal_background_is_not_painted() {
+        let config: Config = toml::from_str("[theme]\nbackground = 'terminal'")
+            .expect("the configuration must be valid");
+        let theme = config.theme.customize(Theme::steelbore());
+        assert_eq!(theme.base().bg, None);
     }
 }

@@ -123,6 +123,11 @@ pub struct GlobalFlags {
     #[arg(long, global = true, value_enum, default_value = "auto")]
     pub color: ColorWhen,
 
+    /// Use this theme, such as `steelbore-high-contrast`. An unknown name is
+    /// skipped with a warning.
+    #[arg(long, global = true, value_name = "SLUG", value_parser = parse_text)]
+    pub theme: Option<String>,
+
     /// Show absolute UTC timestamps. No command shows relative time, so this is
     /// accepted for consistency and changes nothing.
     #[arg(long, global = true)]
@@ -135,6 +140,18 @@ pub struct GlobalFlags {
     /// Skip interactive confirmation in non-TTY mode.
     #[arg(long = "yes", visible_alias = "force", global = true)]
     pub yes: bool,
+}
+
+impl GlobalFlags {
+    /// Combines `--no-color` and `--color`.
+    #[must_use]
+    pub fn color_when(&self) -> ColorWhen {
+        if self.no_color {
+            ColorWhen::Never
+        } else {
+            self.color
+        }
+    }
 }
 
 /// Machine-readable output formats (`--format`).

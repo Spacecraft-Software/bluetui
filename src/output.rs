@@ -142,12 +142,7 @@ pub fn resolve_mode(globals: &GlobalFlags) -> Resolution {
     } else {
         globals.format
     };
-    let color = if globals.no_color {
-        ColorWhen::Never
-    } else {
-        globals.color
-    };
-    resolve(explicit, color)
+    resolve(explicit, globals.color_when())
 }
 
 /// Applies the CLI Standard §5 cascade; the first match wins.
@@ -235,19 +230,24 @@ fn invoking_agent() -> Option<String> {
     None
 }
 
-fn use_color(color: ColorWhen) -> bool {
+/// What the user asked for about color, or `None` when nothing was said.
+#[must_use]
+pub fn color_preference(color: ColorWhen) -> Option<bool> {
     match color {
-        ColorWhen::Always => return true,
-        ColorWhen::Never => return false,
+        ColorWhen::Always => return Some(true),
+        ColorWhen::Never => return Some(false),
         ColorWhen::Auto => {}
     }
     if env_set("FORCE_COLOR") {
-        return true;
+        return Some(true);
     }
-    if env_set("NO_COLOR") || std::env::var("CLICOLOR").as_deref() == Ok("0") || is_dumb_term() {
-        return false;
-    }
-    stdout_is_terminal()
+    let off =
+        env_set("NO_COLOR") || std::env::var("CLICOLOR").as_deref() == Ok("0") || is_dumb_term();
+    off.then_some(false)
+}
+
+fn use_color(color: ColorWhen) -> bool {
+    color_preference(color).unwrap_or_else(stdout_is_terminal)
 }
 
 /// The CLI Standard §6 response envelope: `{ metadata, data }`.

@@ -136,16 +136,47 @@ toggle_trust = "t"
 toggle_favorite = "f"
 rename = "e"
 
-# Canvas background: "navy" (default, Void Navy #000027) or "terminal"
 [theme]
-background = "navy"
-# Optional per-token hex overrides (default to the Steelbore palette):
-# foreground = "#D98E32"
-# accent     = "#4B7EB0"
-# success    = "#50FA7B"
-# error      = "#FF5C5C"
-# info       = "#8BE9FD"
+# A theme name (see "Themes"). Leave it out to follow the system theme.
+# name = "steelbore"
+# Paint the theme's own background ("theme", the default) or keep the
+# terminal's ("terminal").
+background = "theme"
+# Optional "#RRGGBB" overrides for single colors: surface, surface_alt,
+# foreground, accent, structure, success, error, warning, focus, border.
+# accent = "#RRGGBB"
 ```
+
+## 🎨 Themes
+
+The default palette is Steelbore Modern. bluetui uses the first of these that
+names a theme it knows:
+
+1. `--theme <name>`
+2. `name` under `[theme]` in the configuration file
+3. `$XDG_CONFIG_HOME/steelbore/theme.toml`
+4. the `SPACECRAFT_THEME` environment variable
+5. `/etc/steelbore/theme.toml`
+
+| Dark | Light |
+|------|-------|
+| `steelbore` | `steelbore-dawn` |
+| `steelbore-blue` | `steelbore-blue-light` |
+| `steelbore-magnetar` | `steelbore-magnetar-light` |
+| `steelbore-biolume` | `steelbore-biolume-light` |
+| `tokyonight` | `tokyonight-light` |
+| `steelbore-hanzosteel` | `steelbore-hanzosteel-light` |
+| `steelbore-blackpinkpanther` | `steelbore-blackpinkpanther-light` |
+| `steelbore-green` | `steelbore-green-light` |
+| `steelbore-greenalt` | `steelbore-greenalt-light` |
+| `steelbore-umbra-cvd` | `steelbore-umbra-cvd-light` |
+| | `steelbore-navywhite` |
+
+Add `-high-contrast` to any name for stronger contrast, or `-cvd` for colors
+that stay distinct with color vision deficiency (the Umbra themes already do).
+`NO_COLOR` and `--no-color` select `steelbore-mono`, which uses reverse video
+instead of colors. Run any command with `--verbose` to see which theme was
+chosen and why.
 
 ## 🤝 Contributing
 

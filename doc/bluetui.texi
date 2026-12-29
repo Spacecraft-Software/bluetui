@@ -102,6 +102,8 @@ Show all diagnostics on stderr, including informational ones.
 Show only errors on stderr.  Cannot be combined with @option{--verbose}.
 @item --no-color
 Disable ANSI color.
+@item --theme @var{name}
+Use this theme.  An unknown name is skipped with a warning.
 @item --color @var{when}
 @code{auto}, @code{always}, or @code{never}.
 @item --absolute-time
@@ -207,11 +209,23 @@ toggle_scanning = "s"
 esc_quit = false
 
 [theme]
-background = "navy"   # "navy" (Void Navy) or "terminal"
+name = "steelbore"     # leave out to follow the system theme
+background = "theme"   # or "terminal" to keep the terminal's own
 @end example
 
-The @code{[theme]} section selects the canvas background and may override
-individual palette tokens with @code{#RRGGBB} hex values.
+The @code{[theme]} section may name a theme, choose the background, and override
+single colors with @code{#RRGGBB} hex values: @code{surface},
+@code{surface_alt}, @code{foreground}, @code{accent}, @code{structure},
+@code{success}, @code{error}, @code{warning}, @code{focus} and @code{border}.
+
+The theme comes from the first of these that names a known one:
+@option{--theme}, the configuration file,
+@file{$XDG_CONFIG_HOME/steelbore/theme.toml}, the environment variable
+@env{SPACECRAFT_THEME}, and @file{/etc/steelbore/theme.toml}.  Otherwise it is
+@code{steelbore}, the Steelbore Modern palette.  Add @code{-high-contrast} or
+@code{-cvd} to a palette name for its high contrast or color vision deficiency
+variant.  @env{NO_COLOR} selects @code{steelbore-mono}, which uses no colors.
+@option{--verbose} reports which theme was chosen and why.
 
 @node Key Bindings
 @chapter Key Bindings
