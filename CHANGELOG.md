@@ -82,6 +82,8 @@ Based on upstream v0.8.3.
 ### Security
 
 - `serde_json` 1.0.157 (RUSTSEC-2026-0649, -0650, -0659).
+- The pairing question starts on "No", so an `Enter` meant for something else
+  cannot accept a device.
 - A late answer to a pairing request that had already ended could accept the next
   request. Its dialog also stayed open.
 - The help line shows the configured scan key, and `Esc` instead of `Tab` in

@@ -27,7 +27,9 @@ impl Confirmation {
             adapter,
             device,
             passkey,
-            confirmed: true,
+            // The question can appear just as the user presses Enter for
+            // something else, so that key must not accept the device.
+            confirmed: false,
         }
     }
 
@@ -150,6 +152,12 @@ mod tests {
     use rstest::rstest;
 
     #[test]
+    fn a_new_request_starts_on_no() {
+        let confirmation = Confirmation::new("a".into(), Address::new(*b"DEADBE"), 1);
+        assert!(!confirmation.confirmed);
+    }
+
+    #[test]
     fn the_words_are_inside_their_click_areas() {
         for width in [40, 41, 80, 81, 200] {
             let mut terminal = Terminal::new(TestBackend::new(width, 24)).unwrap();
@@ -181,9 +189,7 @@ mod tests {
                 let mut confirmation =
                     Confirmation::new("adapter".to_string(), Address::new(*b"DEADBE"), passkey);
 
-                if !confirmed {
-                    confirmation.toggle_select();
-                }
+                confirmation.select(confirmed);
 
                 confirmation.render(frame, frame.area(), &Theme::steelbore());
             })
