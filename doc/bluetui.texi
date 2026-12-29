@@ -48,6 +48,7 @@ Attribution-ShareAlike 4.0 International License (CC-BY-SA-4.0).
 * Overview::            What bluetui is.
 * Invocation::          Running the TUI and the CLI.
 * Global Options::      Flags shared by every command.
+* Interactive Command Line::  Typing commands one line at a time.
 * Commands::            The noun-verb command tree.
 * Output and Errors::   JSON envelope, exit codes, structured errors.
 * Configuration::       The config file, keybindings, and theme.
@@ -79,7 +80,9 @@ bluetui [GLOBAL OPTIONS] [COMMAND ...]
 @end example
 
 Running @command{bluetui} with no command on an interactive terminal starts the
-TUI.  In a pipe, or when the environment variable @env{AI_AGENT} (or
+TUI.  With @option{--interactive} (or @option{-i}) it starts an interactive command
+line instead, which can do everything the TUI can.  @xref{Interactive Command
+Line}.  In a pipe, or when the environment variable @env{AI_AGENT} (or
 @env{AGENT}/@env{CI}) is set, output defaults to machine-readable JSON and the
 TUI does not start.
 
@@ -114,7 +117,7 @@ Accepted for consistency; no command shows relative time.
 @item --print0, -0
 End each record or document with NUL instead of a newline.
 @item --yes, --force
-Skip interactive confirmation in non-TTY mode.
+Answer yes instead of being asked, for @code{device unpair} and @code{device pair}.
 @item --config-path @var{path}
 Use an explicit configuration file.  @option{--config} is an alias.
 @item --ascii
@@ -124,6 +127,26 @@ Print help (with a maintainer/URL footer).
 @item --version
 Print the version and attribution.
 @end table
+
+@node Interactive Command Line
+@chapter Interactive Command Line
+
+@example
+bluetui --interactive
+@end example
+
+Type a command and press Enter.  @code{help} lists the commands.  Lists give every
+device a number, which stays the same until you quit:
+
+@example
+scan
+pair 2
+rename 2 Living room speaker
+unpair 1
+@end example
+
+A question states its choices and its default before it waits.  An empty line
+always means the safe choice: keep the device, or do not pair.
 
 @node Commands
 @chapter Commands
@@ -149,10 +172,16 @@ Look for nearby devices for 1 to 300 seconds (5 by default), then list them.
 @itemx bluetui device disconnect @var{address}
 @itemx bluetui device trust @var{address}
 @itemx bluetui device untrust @var{address}
-@itemx bluetui device pair @var{address}
 Change the state of a device.
-@item bluetui device unpair @var{address} --yes
-Remove a device.  This needs @option{--yes} except in a dry run.
+@item bluetui device pair @var{address} [--pin @var{code}] [--passkey @var{number}] [--pair-only]
+Pair with a device, then trust and connect it unless @option{--pair-only} is given.
+If the device asks for something, bluetui uses the flag, or asks on a terminal.
+Otherwise it refuses, and the error names the flag.  @option{--yes} accepts a code
+without comparing it, so use it only for a device you expect.  Other users of the
+computer can see a PIN code given as a flag while the command runs.
+@item bluetui device unpair @var{address} [--yes]
+Remove a device.  On a terminal this asks first; elsewhere it needs
+@option{--yes}.
 @item bluetui device rename @var{address} @var{alias}
 Set the name shown for a device.
 @item bluetui device favorite @var{address}
@@ -383,17 +412,8 @@ A hint, which can only turn it on: @code{TERM=dumb}, @env{NO_COLOR}, or
 
 @section Line by line
 
-Type a command and press Enter.  @code{help} lists the commands.  Lists give every
-device a number, which stays the same until you quit:
-
-@example
-connect 2
-rename 3 Living room speaker
-unpair 1
-@end example
-
-A question states its choices and its default before it waits.  An empty line
-always means the safe choice: keep the device, or do not pair.
+This is the same interface as with @option{--interactive}.  @xref{Interactive
+Command Line}.
 
 @section Without interaction
 

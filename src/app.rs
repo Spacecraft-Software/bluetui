@@ -2,18 +2,8 @@
 // SPDX-FileCopyrightText: 2026 Mohamed Hammad <Mohamed.Hammad@SpacecraftSoftware.org>
 // SPDX-License-Identifier: GPL-3.0-only
 
-use crate::{
-    agent::{
-        display_passkey, display_pin_code, request_confirmation, request_passkey, request_pin_code,
-    },
-    event::Event,
-    help::Help,
-};
-use bluer::{
-    Address, Session,
-    agent::{Agent, AgentHandle},
-};
-use futures::FutureExt;
+use crate::{event::Event, help::Help};
+use bluer::{Address, Session, agent::AgentHandle};
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Margin, Rect},
@@ -28,7 +18,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use tui_input::Input;
 
 use crate::{
-    agent::AuthAgent,
+    agent::{self, AuthAgent},
     alias::render_set_alias,
     bluetooth::Controller,
     config::{Config, Width},
@@ -95,34 +85,9 @@ impl App {
 
         let auth_agent = AuthAgent::new(sender.clone());
 
-        let agent = Agent {
-            request_default: false,
-            request_confirmation: Some(Box::new({
-                let auth_agent = auth_agent.clone();
-                move |request| request_confirmation(request, auth_agent.clone()).boxed()
-            })),
-            request_pin_code: Some(Box::new({
-                let auth_agent = auth_agent.clone();
-                move |request| request_pin_code(request, auth_agent.clone()).boxed()
-            })),
-            request_passkey: Some(Box::new({
-                let auth_agent = auth_agent.clone();
-                move |request| request_passkey(request, auth_agent.clone()).boxed()
-            })),
-            display_pin_code: Some(Box::new({
-                let auth_agent = auth_agent.clone();
-                move |request| display_pin_code(request, auth_agent.clone()).boxed()
-            })),
-            display_passkey: Some(Box::new({
-                let auth_agent = auth_agent.clone();
-                move |request| display_passkey(request, auth_agent.clone()).boxed()
-            })),
-            ..Default::default()
-        };
-
         let favorite_devices = read_favorite_devices_from_disk().unwrap_or_default();
 
-        let handle = session.register_agent(agent).await?;
+        let handle = session.register_agent(agent::handlers(&auth_agent)).await?;
         let controllers: Vec<Controller> =
             Controller::get_all(session.clone(), &favorite_devices).await?;
 

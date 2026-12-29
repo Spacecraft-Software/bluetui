@@ -31,6 +31,10 @@ macro_rules! examples {
 
 /// Longest device alias, in bytes: the Bluetooth limit on a device name.
 pub const MAX_ALIAS_BYTES: usize = 248;
+/// Longest PIN code, in bytes: the Bluetooth limit.
+pub const MAX_PIN_BYTES: usize = 16;
+/// Largest passkey: Bluetooth passkeys have six digits.
+pub const MAX_PASSKEY: u32 = 999_999;
 /// Longest scan, in seconds.
 pub const MAX_SCAN_SECONDS: u64 = 300;
 
@@ -41,6 +45,15 @@ pub(crate) fn parse_text(text: &str) -> Result<String, String> {
         Err("control characters are not allowed".to_owned())
     } else if text.len() > MAX_ALIAS_BYTES {
         Err(format!("longer than {MAX_ALIAS_BYTES} bytes"))
+    } else {
+        Ok(text.to_owned())
+    }
+}
+
+/// Accepts a PIN code as Bluetooth defines it.
+pub(crate) fn parse_pin(text: &str) -> Result<String, String> {
+    if text.is_empty() || text.len() > MAX_PIN_BYTES || text.chars().any(char::is_control) {
+        Err(format!("a PIN code has 1 to {MAX_PIN_BYTES} characters"))
     } else {
         Ok(text.to_owned())
     }
@@ -62,6 +75,7 @@ const VERSION_LONG: &str = concat!(
     long_about = None,
     after_help = examples!(
         "bluetui",
+        "bluetui --interactive",
         "bluetui adapter list",
         "bluetui device list --json"
     )
@@ -70,6 +84,11 @@ pub struct Args {
     /// Flags shared by the TUI and every subcommand.
     #[command(flatten)]
     pub globals: GlobalFlags,
+
+    /// Type commands one line at a time instead of using the full-screen
+    /// interface. It can do everything that the full-screen interface can.
+    #[arg(short, long, conflicts_with = "dry_run")]
+    pub interactive: bool,
 
     /// A noun-verb subcommand. When absent, the interactive TUI launches.
     #[command(subcommand)]
@@ -150,7 +169,8 @@ pub struct GlobalFlags {
     #[arg(short = '0', long, global = true)]
     pub print0: bool,
 
-    /// Skip interactive confirmation in non-TTY mode.
+    /// Answer yes instead of being asked. Needed for `device unpair`, and for
+    /// pairing with a device that shows a code, when there is no terminal.
     #[arg(long = "yes", visible_alias = "force", global = true)]
     pub yes: bool,
 }
@@ -361,13 +381,26 @@ pub enum DeviceCommand {
         /// Device address.
         address: String,
     },
-    /// Pair with a device.
-    #[command(after_help = examples!("bluetui device pair AA:BB:CC:DD:EE:FF", "bluetui device pair AA:BB:CC:DD:EE:FF --dry-run --json"))]
+    /// Pair with a device, then trust and connect it.
+    ///
+    /// On a terminal, bluetui asks when the device needs an answer. Elsewhere,
+    /// give it with `--pin`, `--passkey` or `--yes`.
+    #[command(after_help = examples!("bluetui device pair AA:BB:CC:DD:EE:FF", "bluetui device pair AA:BB:CC:DD:EE:FF --pin 0000", "bluetui device pair AA:BB:CC:DD:EE:FF --dry-run --json"))]
     Pair {
         /// Device address.
         address: String,
+        /// PIN code to give if the device asks for one (1 to 16 characters).
+        #[arg(long, value_name = "CODE", value_parser = parse_pin)]
+        pin: Option<String>,
+        /// Passkey to give if the device asks for one (0 to 999999).
+        #[arg(long, value_name = "NUMBER", value_parser = clap::value_parser!(u32).range(..=i64::from(MAX_PASSKEY)))]
+        passkey: Option<u32>,
+        /// Only pair: do not trust or connect the device.
+        #[arg(long)]
+        pair_only: bool,
     },
-    /// Remove (unpair) a device. Destructive: requires `--yes` in non-TTY mode.
+    /// Remove (unpair) a device. Asks first on a terminal; elsewhere it needs
+    /// `--yes`.
     #[command(after_help = examples!("bluetui device unpair AA:BB:CC:DD:EE:FF --yes", "bluetui device unpair AA:BB:CC:DD:EE:FF --yes --dry-run --json"))]
     Unpair {
         /// Device address.

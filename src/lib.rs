@@ -25,6 +25,7 @@ pub mod keys;
 pub mod linear;
 pub mod notification;
 pub mod output;
+pub mod pairing;
 pub mod requests;
 pub mod rfkill;
 pub mod spinner;

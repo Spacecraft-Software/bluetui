@@ -84,8 +84,28 @@ uses Vim-style `h`/`j`/`k`/`l` alongside the arrow keys.
 
 ## Command-line mode
 
-Run bare in a terminal, `bluetui` launches the interactive TUI. With a
-noun-verb subcommand it behaves as a structured, scriptable CLI:
+There are three ways to use bluetui, and each can do everything:
+
+| Run | What you get |
+|-----|--------------|
+| `bluetui` | The full-screen interface, the default |
+| `bluetui --interactive` (or `-i`) | An interactive command line: type `list`, `connect 2`, `pair 3` or `help` |
+| `bluetui device …`, `bluetui adapter …` | One command at a time, for you or a script |
+
+```shell
+bluetui adapter scan hci0 --duration 10
+bluetui device pair AA:BB:CC:DD:EE:FF             # also trusts and connects
+bluetui device pair AA:BB:CC:DD:EE:FF --pin 0000  # answers in advance
+bluetui device unpair AA:BB:CC:DD:EE:FF --yes
+```
+
+On a terminal, `pair` and `unpair` ask when they need an answer. Without one they
+never wait: they fail and name the flag to add (`--pin`, `--passkey` or `--yes`).
+`--yes` accepts a pairing code without comparing it, so use it only for a device
+you expect. Requests that another device starts are answered only by the first two
+ways.
+
+Commands are structured and scriptable:
 
 ```shell
 bluetui adapter list --json
@@ -105,8 +125,7 @@ global flags listed in `bluetui --help`.
 > Read commands plus the write commands (`adapter power|pairable|discoverable`,
 > `adapter scan`, and
 > `device connect|disconnect|trust|untrust|pair|unpair|favorite|unfavorite|rename`)
-> are available. Write commands honor `--dry-run`, and `device unpair` requires
-> `--yes` outside a dry run. An MCP server is intentionally out of scope.
+> are available. Write commands honor `--dry-run`. An MCP server is intentionally out of scope.
 
 ## Config
 
@@ -176,8 +195,8 @@ screen readers (`insert`, `capslock`, `ctrl+alt+…`).
 ## ♿ Accessibility
 
 Accessible mode is off by default. It replaces the full-screen interface with one
-that works line by line: you type commands such as `list`, `connect 2` or `help`,
-and new lines are only ever added. Lists print one `field: value` per line, and
+that works line by line, the same one as `--interactive`: you type commands, and
+new lines are only ever added. Lists print one `field: value` per line, and
 the theme changes to its high-contrast variant.
 
 The first of these that is set decides:

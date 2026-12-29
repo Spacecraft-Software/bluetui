@@ -60,6 +60,16 @@ async fn main() -> ProcessExitCode {
         return exit(error.with_command(command).emit(mode));
     }
 
+    if args.interactive && args.command.is_some() {
+        let error = AppError::new(
+            ErrorCode::InvalidArgument,
+            ExitCode::Usage,
+            "`--interactive` cannot be used with a subcommand",
+            "bluetui --help",
+        );
+        return exit(error.with_command(command).emit(mode));
+    }
+
     let floor = Severity::floor(globals);
     let theme = resolve_theme(globals, config.as_ref().ok(), mode, floor, command);
     if let Some(value) = &accessibility.ignored {
@@ -108,7 +118,7 @@ async fn main() -> ProcessExitCode {
         Some(command) => bluetui::commands::dispatch(command, globals, mode)
             .await
             .unwrap_or_else(|error| error.emit(mode)),
-        None => run_default(globals, mode, config, theme).await,
+        None => run_default(&args, mode, config, theme).await,
     })
 }
 
@@ -176,13 +186,13 @@ fn unparsed(error: &clap::Error, raw: &[OsString]) -> i32 {
 /// Handles the no-subcommand case: launch the TUI on an interactive terminal,
 /// otherwise emit a structured error (an agent or pipe cannot drive the TUI).
 async fn run_default(
-    globals: &cli::GlobalFlags,
+    args: &cli::Args,
     mode: OutputMode,
     config: Result<Config, AppError>,
     theme: Theme,
 ) -> i32 {
     if mode.is_human() || mode.is_tui() {
-        match run_tui(globals, mode, config, theme).await {
+        match run_tui(args, mode, config, theme).await {
             Ok(()) => ExitCode::Success.as_i32(),
             Err(error) => error.or_command("bluetui").emit(mode),
         }
@@ -200,16 +210,17 @@ async fn run_default(
 
 /// Sets up the terminal, runs the event loop, and restores the terminal.
 async fn run_tui(
-    globals: &cli::GlobalFlags,
+    args: &cli::Args,
     mode: OutputMode,
     config: Result<Config, AppError>,
     theme: Theme,
 ) -> Result<(), AppError> {
+    let globals = &args.globals;
     rfkill::check()?;
 
     let mut config = config?;
     config.ascii |= globals.ascii;
-    if globals.one_field_per_line {
+    if args.interactive || globals.one_field_per_line {
         return linear::run(Arc::new(config), theme, mode, Severity::floor(globals)).await;
     }
     let theme = config.theme.customize(theme);

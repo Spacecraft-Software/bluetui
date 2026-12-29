@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Mohamed Hammad <Mohamed.Hammad@SpacecraftSoftware.org>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The line-by-line mode (Standard §18.2.3), used instead of the full-screen
-//! interface when accessible mode is on.
+//! The interactive command line, used instead of the full-screen interface with
+//! `--interactive`, and in accessible mode (Standard §18.2.3).
 //!
 //! A screen reader reads what is added to the terminal, so this mode only ever
 //! adds lines: nothing is redrawn, the cursor is never moved, and the alternate
@@ -170,7 +170,7 @@ fn parse(line: &str) -> Result<Command, String> {
 
 /// A question that waits for the next line the user types.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Question {
+pub(crate) enum Question {
     Unpair {
         device: Address,
         name: String,
@@ -192,7 +192,7 @@ enum Question {
 
 /// What a line means as the answer to a [`Question`].
 #[derive(Debug, PartialEq, Eq)]
-enum Answer {
+pub(crate) enum Answer {
     Yes,
     No,
     PinCode(String),
@@ -210,7 +210,7 @@ impl Question {
         }
     }
 
-    fn text(&self) -> String {
+    pub(crate) fn text(&self) -> String {
         match self {
             Self::Unpair { name, .. } => format!(
                 "Unpair {name}? You have to pair it again to use it.\n\
@@ -237,7 +237,7 @@ impl Question {
         }
     }
 
-    fn answer(&self, line: &str) -> Result<Answer, &'static str> {
+    pub(crate) fn answer(&self, line: &str) -> Result<Answer, &'static str> {
         let line = line.trim();
         if line.is_empty() {
             return Ok(Answer::No);
@@ -248,14 +248,13 @@ impl Question {
                 "no" | "n" => Ok(Answer::No),
                 _ => Err("the answer must be `yes` or `no`"),
             },
-            Self::PinCode { .. } if line.len() <= 16 && !line.chars().any(char::is_control) => {
-                Ok(Answer::PinCode(line.to_owned()))
-            }
-            Self::PinCode { .. } => Err("a PIN code has 1 to 16 characters"),
+            Self::PinCode { .. } => cli::parse_pin(line)
+                .map(Answer::PinCode)
+                .map_err(|_| "a PIN code has 1 to 16 characters"),
             Self::Passkey { .. } => line
                 .parse()
                 .ok()
-                .filter(|passkey| *passkey <= 999_999)
+                .filter(|passkey| *passkey <= cli::MAX_PASSKEY)
                 .map(Answer::Passkey)
                 .ok_or("a passkey is a number from 0 to 999999"),
         }
@@ -338,7 +337,7 @@ pub async fn run(
 
 /// Reads standard input on its own thread, because a blocked read cannot be
 /// canceled and must not keep the program from ending.
-fn read_lines() -> mpsc::UnboundedReceiver<String> {
+pub(crate) fn read_lines() -> mpsc::UnboundedReceiver<String> {
     let (sender, receiver) = mpsc::unbounded_channel();
     std::thread::spawn(move || {
         let mut input = io::stdin().lock();
@@ -961,8 +960,74 @@ fn on_off(on: bool) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::keys::Action;
+    use clap::Parser;
 
     const DEVICE: Address = Address::new([1, 2, 3, 4, 5, 6]);
+
+    /// What the interactive command line and the commands offer for an action of
+    /// the full-screen interface. The match has no wildcard, so that a new action
+    /// does not compile until somebody decides this.
+    fn equivalents(action: Action) -> Option<(&'static str, &'static str)> {
+        match action {
+            Action::ToggleScanning => Some(("scan", "adapter scan hci0")),
+            Action::TogglePairing => Some(("pairable on", "adapter pairable hci0 on")),
+            Action::TogglePower => Some(("power off", "adapter power hci0 off")),
+            Action::ToggleDiscovery => Some(("discoverable on", "adapter discoverable hci0 on")),
+            Action::Activate => Some(("connect 1", "device connect AA:BB:CC:DD:EE:FF")),
+            Action::Unpair => Some(("unpair 1", "device unpair AA:BB:CC:DD:EE:FF --yes")),
+            Action::ToggleTrust => Some(("trust 1", "device trust AA:BB:CC:DD:EE:FF")),
+            Action::ToggleFavorite => Some(("favorite 1", "device favorite AA:BB:CC:DD:EE:FF")),
+            Action::Rename => Some(("rename 1 Desk", "device rename AA:BB:CC:DD:EE:FF Desk")),
+            // Moving around, answering and editing only exist on a screen.
+            Action::Quit
+            | Action::NextPane
+            | Action::PreviousPane
+            | Action::Down
+            | Action::Up
+            | Action::Confirm
+            | Action::Cancel
+            | Action::Switch
+            | Action::SelectNo
+            | Action::SelectYes
+            | Action::Copy
+            | Action::Cut
+            | Action::Paste
+            | Action::Undo
+            | Action::Save
+            | Action::CursorLeft
+            | Action::CursorRight
+            | Action::WordLeft
+            | Action::WordRight
+            | Action::LineStart
+            | Action::LineEnd
+            | Action::DeleteBackward
+            | Action::DeleteForward
+            | Action::DeleteWordBackward
+            | Action::DeleteWordForward
+            | Action::DeleteLine
+            | Action::DeleteToEnd
+            | Action::Yank => None,
+        }
+    }
+
+    #[test]
+    fn every_action_of_the_full_screen_interface_has_equivalents() {
+        let offered: Vec<_> = Action::all().filter_map(equivalents).collect();
+        assert_eq!(offered.len(), 9);
+        // `activate` also pairs and disconnects, and the switches go both ways.
+        let more = [
+            ("pair 1", "device pair AA:BB:CC:DD:EE:FF --pin 0000"),
+            ("disconnect 1", "device disconnect AA:BB:CC:DD:EE:FF"),
+            ("untrust 1", "device untrust AA:BB:CC:DD:EE:FF"),
+            ("unfavorite 1", "device unfavorite AA:BB:CC:DD:EE:FF"),
+        ];
+        for (line, command) in offered.into_iter().chain(more) {
+            assert!(parse(line).is_ok(), "{line}");
+            let args = ["bluetui"].into_iter().chain(command.split(' '));
+            assert!(cli::Args::try_parse_from(args).is_ok(), "{command}");
+        }
+    }
 
     #[test]
     fn commands_are_read() {

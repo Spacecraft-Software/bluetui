@@ -8,6 +8,7 @@
 //! [`crate::dto`]; write commands reuse the same `bluer` calls as the TUI and
 //! honor `--dry-run`; `schema`/`describe` are pure and never touch BlueZ.
 
+use std::io::IsTerminal;
 use std::str::FromStr;
 use std::time::Duration;
 
@@ -16,18 +17,20 @@ use futures::StreamExt;
 use serde_json::{Value, json};
 
 use crate::bluetooth::Controller;
-use crate::bluetooth_query;
+use crate::bluetooth_query::{self, Query};
 use crate::cli::{
-    AdapterCommand, Command, DeviceCommand, GlobalFlags, MAX_ALIAS_BYTES, MAX_SCAN_SECONDS, OnOff,
-    SchemaArgs,
+    AdapterCommand, Command, DeviceCommand, GlobalFlags, MAX_ALIAS_BYTES, MAX_PASSKEY,
+    MAX_PIN_BYTES, MAX_SCAN_SECONDS, OnOff, SchemaArgs,
 };
-use crate::diagnostic::{self, Diagnostic, Severity};
+use crate::diagnostic::{self, Diagnostic, Severity, sanitize};
 use crate::dto::{ADAPTER_DETAIL_FIELDS, ADAPTER_FIELDS, AdapterDto, DEVICE_FIELDS, DeviceDto};
-use crate::error::{AppError, ErrorCode, ExitCode, IntoAppError};
+use crate::error::{AppError, ErrorCode, ExitCode, IntoAppError, explain};
 use crate::favorite::{read_favorite_devices_from_disk, save_favorite_devices_to_disk};
+use crate::linear::{Answer, Question, read_lines};
 use crate::output::{
     self, MAINTAINER, OutputMode, Response, TOOL, VERSION, WEBSITE, is_agent_env, is_ci_env,
 };
+use crate::pairing::{self, Answers};
 
 /// Hint pointing at the most useful recovery command for BlueZ failures.
 const BLUEZ_HINT: &str = "rfkill list bluetooth";
@@ -393,49 +396,21 @@ async fn device(
                 None,
             )?;
         }
-        DeviceCommand::Pair { address } => {
-            let addr = parse_addr(address, "bluetui device pair")?;
-            let controllers = load_controllers().await?;
-            let controller = resolve_device(&controllers, addr, "bluetui device pair")?;
-            if !globals.dry_run {
-                bluer_device(controller, addr)?.pair().await.into_app(
-                    ErrorCode::OperationFailed,
-                    ExitCode::General,
-                    "bluetui device list --json",
-                )?;
-            }
-            emit_action(globals, mode, "bluetui device pair", "pair", address, None)?;
+        DeviceCommand::Pair {
+            address,
+            pin,
+            passkey,
+            pair_only,
+        } => {
+            let answers = Answers {
+                pin: pin.clone(),
+                passkey: *passkey,
+                accept: globals.yes,
+                ask: can_ask(mode),
+            };
+            pair(address, &answers, *pair_only, globals, mode).await?;
         }
-        DeviceCommand::Unpair { address } => {
-            let addr = parse_addr(address, "bluetui device unpair")?;
-            // Destructive: require explicit confirmation outside of a dry run.
-            if !globals.yes && !globals.dry_run {
-                return Err(AppError::new(
-                    ErrorCode::ConfirmationRequired,
-                    ExitCode::Usage,
-                    format!("unpairing `{address}` is destructive"),
-                    format!("bluetui device unpair {addr} --yes"),
-                )
-                .with_command("bluetui device unpair"));
-            }
-            let controllers = load_controllers().await?;
-            let controller = resolve_device(&controllers, addr, "bluetui device unpair")?;
-            if !globals.dry_run {
-                controller.adapter.remove_device(addr).await.into_app(
-                    ErrorCode::OperationFailed,
-                    ExitCode::General,
-                    "bluetui device list --json",
-                )?;
-            }
-            emit_action(
-                globals,
-                mode,
-                "bluetui device unpair",
-                "unpair",
-                address,
-                None,
-            )?;
-        }
+        DeviceCommand::Unpair { address } => unpair(address, globals, mode).await?,
         DeviceCommand::Rename { address, alias } => {
             let addr = parse_addr(address, "bluetui device rename")?;
             let controllers = load_controllers().await?;
@@ -518,12 +493,138 @@ async fn device(
     Ok(ExitCode::Success.as_i32())
 }
 
-async fn load_controllers() -> Result<Vec<crate::bluetooth::Controller>, AppError> {
-    let query = bluetooth_query::open().await.into_app(
+/// Whether a person can answer a question: both ends must be a terminal.
+fn can_ask(mode: OutputMode) -> bool {
+    mode.is_human() && std::io::stdin().is_terminal()
+}
+
+/// Pairs with a device and, unless `pair_only`, trusts and connects it.
+async fn pair(
+    address: &str,
+    answers: &Answers,
+    pair_only: bool,
+    globals: &GlobalFlags,
+    mode: OutputMode,
+) -> Result<(), AppError> {
+    const COMMAND: &str = "bluetui device pair";
+    let addr = parse_addr(address, COMMAND)?;
+    let query = open_query().await?;
+    let controllers = read_controllers(&query).await?;
+    let controller = resolve_device(&controllers, addr, COMMAND)?;
+    if !globals.dry_run {
+        let device = bluer_device(controller, addr)?;
+        let name = device_name(controller, addr);
+        // The user cannot finish without this text, so `--quiet` keeps it.
+        let show = |text: &str| {
+            if mode.is_human() {
+                eprintln!("{text}");
+            } else {
+                Diagnostic::new(Severity::Warn, diagnostic::PAIRING, text, COMMAND)
+                    .emit(mode, Severity::Info);
+            }
+        };
+        pairing::pair(query.session(), &device, &name, answers, show)
+            .await
+            .map_err(|failure| match failure.missing {
+                Some((need, flag)) => AppError::new(
+                    ErrorCode::ConfirmationRequired,
+                    ExitCode::Usage,
+                    format!("`{address}` asks for {need}"),
+                    format!("{COMMAND} {addr} {flag}"),
+                ),
+                None => AppError::new(
+                    ErrorCode::OperationFailed,
+                    ExitCode::General,
+                    explain(&failure.error),
+                    "bluetui device list --json",
+                ),
+            })?;
+        if !pair_only {
+            for (step, verb, result) in [
+                ("trusting", "trust", device.set_trusted(true).await),
+                ("connecting", "connect", device.connect().await),
+            ] {
+                result.map_err(|error| {
+                    AppError::new(
+                        ErrorCode::OperationFailed,
+                        ExitCode::General,
+                        format!("paired, but {step} failed: {}", explain(&error)),
+                        format!("bluetui device {verb} {addr}"),
+                    )
+                })?;
+            }
+        }
+    }
+    emit_action(globals, mode, COMMAND, "pair", address, None)
+}
+
+/// Removes a device after `--yes`, or after the user confirms on a terminal.
+async fn unpair(address: &str, globals: &GlobalFlags, mode: OutputMode) -> Result<(), AppError> {
+    const COMMAND: &str = "bluetui device unpair";
+    let addr = parse_addr(address, COMMAND)?;
+    let confirmed = globals.yes || globals.dry_run;
+    if !confirmed && !can_ask(mode) {
+        return Err(AppError::new(
+            ErrorCode::ConfirmationRequired,
+            ExitCode::Usage,
+            format!("unpairing `{address}` is destructive"),
+            format!("{COMMAND} {addr} --yes"),
+        ));
+    }
+    let controllers = load_controllers().await?;
+    let controller = resolve_device(&controllers, addr, COMMAND)?;
+    if !confirmed {
+        let question = Question::Unpair {
+            device: addr,
+            name: sanitize(&device_name(controller, addr)),
+        };
+        let mut lines = read_lines();
+        let answer = loop {
+            eprintln!("{}", question.text());
+            let line = lines.recv().await.unwrap_or_default();
+            match question.answer(&line) {
+                Ok(answer) => break answer,
+                Err(problem) => eprintln!("{problem}"),
+            }
+        };
+        if answer != Answer::Yes {
+            eprintln!("Nothing was changed.");
+            return Ok(());
+        }
+    }
+    if !globals.dry_run {
+        controller.adapter.remove_device(addr).await.into_app(
+            ErrorCode::OperationFailed,
+            ExitCode::General,
+            "bluetui device list --json",
+        )?;
+    }
+    emit_action(globals, mode, COMMAND, "unpair", address, None)
+}
+
+/// The alias of a device of `controller`, or its address if it has none.
+fn device_name(controller: &Controller, addr: Address) -> String {
+    controller
+        .paired_devices
+        .iter()
+        .chain(&controller.new_devices)
+        .find(|device| device.addr == addr)
+        .map_or_else(|| addr.to_string(), |device| device.alias.clone())
+}
+
+async fn load_controllers() -> Result<Vec<Controller>, AppError> {
+    read_controllers(&open_query().await?).await
+}
+
+async fn open_query() -> Result<Query, AppError> {
+    bluetooth_query::open().await.into_app(
         ErrorCode::BluetoothUnavailable,
         ExitCode::BluetoothUnavailable,
         BLUEZ_HINT,
-    )?;
+    )
+}
+
+async fn read_controllers(query: &Query) -> Result<Vec<Controller>, AppError> {
     query.controllers().await.into_app(
         ErrorCode::BluetoothUnavailable,
         ExitCode::BluetoothUnavailable,
@@ -696,9 +797,9 @@ fn commands_manifest() -> Value {
           "arguments": [{ "name": "address", "required": true }], "reads": false, "writes": true },
         { "name": "device untrust", "summary": "Remove trust from a device.",
           "arguments": [{ "name": "address", "required": true }], "reads": false, "writes": true },
-        { "name": "device pair", "summary": "Pair with a device.",
-          "arguments": [{ "name": "address", "required": true }], "reads": false, "writes": true },
-        { "name": "device unpair", "summary": "Remove (unpair) a device. Requires --yes in non-TTY mode.",
+        { "name": "device pair", "summary": "Pair with a device, then trust and connect it. Without a terminal, a flag has to answer what the device asks.",
+          "arguments": [{ "name": "address", "required": true }, { "name": "--pin", "required": false, "maxLength": MAX_PIN_BYTES }, { "name": "--passkey", "required": false, "minimum": 0, "maximum": MAX_PASSKEY }, { "name": "--pair-only", "required": false }], "reads": false, "writes": true },
+        { "name": "device unpair", "summary": "Remove (unpair) a device. Without a terminal it needs --yes.",
           "arguments": [{ "name": "address", "required": true }], "reads": false, "writes": true, "destructive": true },
         { "name": "device rename", "summary": "Set a device's alias.",
           "arguments": [{ "name": "address", "required": true }, { "name": "alias", "required": true, "maxLength": MAX_ALIAS_BYTES }], "reads": false, "writes": true },

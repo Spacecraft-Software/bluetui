@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use async_channel::{Receiver, Sender};
+use futures::FutureExt;
 use tokio::sync::mpsc::UnboundedSender;
 
 use bluer::Address;
 use bluer::agent::{
-    DisplayPasskey, DisplayPinCode, ReqError, ReqResult, RequestConfirmation, RequestPasskey,
-    RequestPinCode,
+    Agent, DisplayPasskey, DisplayPinCode, ReqError, ReqResult, RequestConfirmation,
+    RequestPasskey, RequestPinCode,
 };
 
 use crate::{
@@ -60,6 +61,35 @@ impl AuthAgent {
             tx_request_confirmation,
             rx_request_confirmation,
         }
+    }
+}
+
+/// The callbacks that BlueZ uses for a pairing, all answered through `auth`.
+#[must_use]
+pub fn handlers(auth: &AuthAgent) -> Agent {
+    Agent {
+        request_default: false,
+        request_confirmation: Some(Box::new({
+            let auth = auth.clone();
+            move |request| request_confirmation(request, auth.clone()).boxed()
+        })),
+        request_pin_code: Some(Box::new({
+            let auth = auth.clone();
+            move |request| request_pin_code(request, auth.clone()).boxed()
+        })),
+        request_passkey: Some(Box::new({
+            let auth = auth.clone();
+            move |request| request_passkey(request, auth.clone()).boxed()
+        })),
+        display_pin_code: Some(Box::new({
+            let auth = auth.clone();
+            move |request| display_pin_code(request, auth.clone()).boxed()
+        })),
+        display_passkey: Some(Box::new({
+            let auth = auth.clone();
+            move |request| display_passkey(request, auth.clone()).boxed()
+        })),
+        ..Default::default()
     }
 }
 

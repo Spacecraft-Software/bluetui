@@ -23,6 +23,10 @@ Based on upstream v0.8.3.
   color vision deficiency variants, plus one without color. Pick one with
   `--theme` or `name` under `[theme]`; otherwise bluetui follows the system theme
   (`SPACECRAFT_THEME` and the `steelbore/theme.toml` files).
+- `--interactive` (`-i`): an interactive command line that can do everything the
+  full-screen interface can. It was only reachable through accessible mode.
+- `device pair` can answer a device that asks for something: with `--pin`,
+  `--passkey` or `--yes`, or by asking on a terminal.
 - `x-error-codes` and `x-diagnostic-codes` in `schema`.
 - Accessible mode, off by default: `--accessible`, `SPACECRAFT_A11Y=1` or
   `enabled = true` under `[accessibility]`. It replaces the full-screen interface
@@ -41,6 +45,9 @@ Based on upstream v0.8.3.
   "navy"` is now `"theme"`; the old names still work.
 - On a terminal, commands print tables instead of JSON, and completed write
   commands print an `[OK]` line. Piped and agent output is still JSON.
+- `device pair` also trusts and connects the device, as the TUI does.
+  `--pair-only` keeps the old behavior.
+- On a terminal, `device unpair` asks instead of failing without `--yes`.
 - Usage errors are structured JSON in machine mode, like every other error.
 - Messages carry `[ERROR]`, `[WARN]`, `[OK]` or `[INFO]`, and `--quiet` and
   `--verbose` now control which are shown. Using both is an error.

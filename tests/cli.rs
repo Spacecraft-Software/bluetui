@@ -302,6 +302,30 @@ fn unpair_hint_can_be_run_as_is() {
 }
 
 #[test]
+fn interactive_mode_needs_a_terminal_and_no_subcommand() {
+    let error = failure(&["--interactive"], &[], 2);
+    assert_eq!(error["code"], "MISSING_ARGUMENT");
+    let error = failure(&["-i", "device", "list"], &[], 2);
+    assert_eq!(error["code"], "INVALID_ARGUMENT");
+    failure(&["-i", "--dry-run"], &[], 2);
+}
+
+#[test]
+fn pairing_answers_are_checked_before_any_work() {
+    let too_long = "1".repeat(17);
+    for answer in [
+        ["--pin", ""],
+        ["--pin", &too_long],
+        ["--pin", "12\u{1b}"],
+        ["--passkey", "1000000"],
+        ["--passkey", "-1"],
+    ] {
+        let args = [&["device", "pair", ADDRESS][..], &answer].concat();
+        failure(&args, &[], 2);
+    }
+}
+
+#[test]
 fn quiet_and_verbose_conflict_wherever_they_appear() {
     for args in [["-q", "-v", "describe"], ["-q", "describe", "-v"]] {
         assert_eq!(failure(&args, &[], 2)["code"], "INVALID_ARGUMENT");

@@ -9,7 +9,8 @@ a skill) — it records only what is specific to *this* repository.
 `bluetui` is a dual-mode Rust tool for managing Bluetooth on Linux:
 
 - **No subcommand + interactive terminal** → launches the ratatui TUI (the
-  human experience).
+  human experience), or with `--interactive` a command line that asks and answers
+  line by line.
 - **Noun-verb subcommand** → a structured, machine-readable CLI.
 
 ## Fork and upstream
@@ -67,7 +68,7 @@ means the evidence is still missing.
 
 | ID | Requirement | Why | Source | Method and evidence | Status |
 |----|-------------|-----|--------|---------------------|--------|
-| BLU-SRS-001 | bluetui shall accept a pairing only after the user answers that request | A wrong pairing gives a stranger's device access | Need | Test: `agent::tests` | verified |
+| BLU-SRS-001 | bluetui shall accept a pairing only after the user answers that request, or gave the answer as a flag | A wrong pairing gives a stranger's device access | Need | Test: `agent::tests`, `pairing::tests` | verified |
 | BLU-SRS-002 | bluetui shall unpair a device only after a confirmation or `--yes` | Unpairing cannot be undone | Need | Demonstration with a real device by the maintainer, 2026-12-30 | verified |
 | BLU-SRS-003 | A write command with `--dry-run` shall change nothing | Users and agents need a safe rehearsal | CLI Standard | Inspection: `commands.rs` | implemented |
 | BLU-SRS-004 | stdout shall carry only data | Scripts parse it | CLI Standard | Test: `tests/cli.rs` | verified |
@@ -77,6 +78,7 @@ means the evidence is still missing.
 | BLU-SRS-008 | Accessible mode shall only append lines | Screen readers repeat whatever is redrawn | §18.2.3 | Demonstration in a pseudo-terminal, 2026-12-29 | verified |
 | BLU-SRS-009 | Every key binding shall be changeable | Fixed keys collide with assistive tools | §10 | Test: `keys::tests` | verified |
 | BLU-SRS-010 | Every theme shall give text at least 4.5:1 contrast | Low vision | §11 | Test: `theme::tests` | verified |
+| BLU-SRS-011 | Every action of the full-screen interface shall also exist in the interactive command line and as a command | People and scripts need the same features | Need | Test: `linear::tests` | verified |
 
 ## Invariants
 
@@ -97,7 +99,10 @@ Read commands (`adapter list|get`, `device list|get`), write commands
 (`adapter power|pairable|discoverable`, `adapter scan`,
 `device connect|disconnect|trust|untrust|pair|unpair|favorite|unfavorite|rename`),
 `schema`, and `describe` are all implemented. Write commands honor `--dry-run`;
-`device unpair` requires `--yes` outside a dry run. An MCP server is
+`device unpair` asks on a terminal and requires `--yes`
+elsewhere. `device pair` (`pairing.rs`) answers BlueZ from flags or a terminal
+prompt, and otherwise refuses with `CONFIRMATION_REQUIRED`; it must register its
+agent on the session that starts the pairing. An MCP server is
 **intentionally out of scope** for this project.
 
 ## Workspace layout
@@ -155,7 +160,7 @@ This fork is governed by The Steelbore Standard and the Spacecraft Software CLI 
 - **Entry point (`main.rs`).** `output::resolve_mode` runs first; then a three-way branch: a noun-verb subcommand → `commands::dispatch` (machine output); `schema`/`describe` → pure introspection (no BlueZ); no subcommand → `run_tui` (the event loop, unchanged from upstream). The TUI never runs under `AI_AGENT`/`AGENT`/`CI` or a non-TTY.
 - **CLI layer.** `cli.rs` (clap: `Args` + flattened `GlobalFlags` + `Command` tree), `output.rs` (mode cascade + `Response<T>` envelope + `--fields` projection), `error.rs` (`AppError`/`ErrorCode`/`ExitCode`, `IntoAppError` anyhow bridge), `dto.rs` (serializable `AdapterDto`/`DeviceDto` — the live `Controller`/`Device` are not serializable), `bluetooth_query.rs` (read-only session reusing `Controller::get_all`), `format.rs` (YAML, CSV and terminal tables), `diagnostic.rs` (severity-tagged messages), `commands.rs` (read + write handlers + hand-built JSON Schema/manifest), `time.rs` (jiff, ISO 8601 UTC `Z`). Phases 1–2 implement read and write commands; an MCP server is intentionally out of scope.
 - **Theme.** `theme.rs` is the single source of truth for colors (Standard §11.1): UI code asks for a `Style` by purpose, with **no bare color literals** (audit: the `rg` in `CONTRIBUTING.md` must match only `theme.rs`). Its values come from `bluetui_core::palette`, which `tools/generate-palette.py` generates from the canonical `steelbore.toml`; never edit it by hand. `theme_resolution.rs` picks the theme (§11.6), `main.rs` passes it to `App`, and `App` threads `&Theme` into every render fn. `focus` and `border` are for borders only, and `accent` is too faint for text in some palettes, so go through the `Theme` methods; a test measures them in every palette. After rendering `Clear`, apply `theme.base()` again.
-- **Accessible mode (Standard §18).** `accessibility.rs` resolves one switch, off by default. When it is on, `linear.rs` runs instead of the TUI: it reuses `App` and the pairing agent but only appends lines, never repaints or moves the cursor. An empty answer to a question must stay the safe choice, and device numbers must not change during a session. A new TUI action needs a `linear.rs` command and a CLI command too.
+- **Interactive command line and accessible mode (Standard §18).** `--interactive` runs `linear.rs` with the normal theme. `accessibility.rs` resolves the accessible switch, off by default. When it is on, `linear.rs` runs instead of the TUI: it reuses `App` and the pairing agent but only appends lines, never repaints or moves the cursor. An empty answer to a question must stay the safe choice, and device numbers must not change during a session. A new TUI action needs a `linear.rs` command and a CLI command too.
 - **Text editing (`text_edit.rs`).** `edit` provides CUA `Ctrl+C/X/V/Z/S` (remappable) and cursor keys for the rename/PIN/passkey fields, with an app-local clipboard (no system-clipboard dep, per PFA §9).
 - **Snapshots.** `TestBackend` snapshots capture the character grid only (not colors), so theme changes don't churn them; layout/help-text changes do. CLI behavior is covered by `tests/cli.rs`.
 - **Licensing/REUSE.** Project is `GPL-3.0-only` (preserving upstream); new original files carry `GPL-3.0-or-later` SPDX tags; docs are `CC-BY-SA-4.0`. Coverage via per-file headers + `REUSE.toml`; `reuse lint` is a gate. Texinfo manual is `doc/bluetui.texi` (`make info|html|pdf`); packaging defs in `packaging/`.

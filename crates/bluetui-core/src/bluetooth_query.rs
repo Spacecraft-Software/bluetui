@@ -34,6 +34,13 @@ pub async fn open() -> Result<Query> {
 }
 
 impl Query {
+    /// The session that the adapters belong to. BlueZ only asks a pairing agent
+    /// that was registered on the session that starts the pairing.
+    #[must_use]
+    pub fn session(&self) -> &Session {
+        &self.session
+    }
+
     /// Reads all adapters and their devices from BlueZ.
     ///
     /// # Errors

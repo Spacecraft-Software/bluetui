@@ -25,14 +25,18 @@ scripting and agents; run it bare in a terminal for the interactive TUI.
 | `bluetui adapter scan <name> [--duration <s>]` | Discover nearby devices for a bounded window. |
 | `bluetui device connect\|disconnect <addr>` | Connect or disconnect a device. |
 | `bluetui device trust\|untrust <addr>` | Set or clear device trust. |
-| `bluetui device pair\|unpair <addr>` | Pair, or remove (unpair needs `--yes`). |
+| `bluetui device pair <addr> [--pin <code>] [--passkey <n>] [--pair-only]` | Pair, then trust and connect. |
+| `bluetui device unpair <addr> --yes` | Remove a device. |
 | `bluetui device favorite\|unfavorite <addr>` | Toggle the local favorite mark. |
 | `bluetui device rename <addr> <alias>` | Set a device alias. |
 | `bluetui schema [noun [verb]]` | JSON Schema (Draft 2020-12) of commands and output. |
 | `bluetui describe` | Machine-readable capability manifest. |
 
-Write commands honor `--dry-run`; `device unpair` requires `--yes` outside a dry
-run. An MCP server is intentionally out of scope for this project.
+Write commands honor `--dry-run`. Without a terminal nothing is asked: `device
+unpair` needs `--yes`, and if a device asks something while pairing, the command
+fails with `CONFIRMATION_REQUIRED` and the `hint` shows the flag. `--yes` accepts a
+pairing code without comparing it. `bluetui --interactive` is for people; it needs
+a terminal. An MCP server is intentionally out of scope for this project.
 
 ## Global flags
 

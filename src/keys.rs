@@ -60,6 +60,13 @@ pub enum Action {
     Yank,
 }
 
+impl Action {
+    /// Every action that has a key.
+    pub fn all() -> impl Iterator<Item = Self> {
+        DEFAULTS.iter().map(|(action, _)| *action)
+    }
+}
+
 /// Where a key is pressed. Bindings only have to be distinct within one context.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Context {

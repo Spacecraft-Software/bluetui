@@ -20,7 +20,7 @@ use crate::theme::Theme;
 use crate::theme_resolution::Resolution;
 
 /// Codes that a [`Diagnostic`] can carry, as documented by `bluetui schema`.
-pub const CODES: [&str; 9] = [
+pub const CODES: [&str; 10] = [
     TUI_FALLBACK,
     OUTPUT_MODE,
     ACTION_APPLIED,
@@ -30,6 +30,7 @@ pub const CODES: [&str; 9] = [
     VARIABLE_IGNORED,
     ACTION_FAILED,
     INPUT_REJECTED,
+    PAIRING,
 ];
 /// The interactive UI was requested but cannot run here.
 pub const TUI_FALLBACK: &str = "TUI_FALLBACK";
@@ -49,6 +50,9 @@ pub const VARIABLE_IGNORED: &str = "VARIABLE_IGNORED";
 pub const ACTION_FAILED: &str = "ACTION_FAILED";
 /// A line typed in the line-by-line mode was not understood.
 pub const INPUT_REJECTED: &str = "INPUT_REJECTED";
+
+/// A code or question that the user has to read while a device pairs.
+pub const PAIRING: &str = "PAIRING";
 
 static THEME: OnceLock<Theme> = OnceLock::new();
 
