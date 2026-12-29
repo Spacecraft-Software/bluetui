@@ -14,6 +14,45 @@ use serde::Serialize;
 
 use crate::bluetooth::{Controller, Device};
 
+/// Every field of an `adapter list` record, in display order.
+pub const ADAPTER_FIELDS: &[&str] = &[
+    "name",
+    "is_powered",
+    "is_pairable",
+    "is_discoverable",
+    "is_scanning",
+    "paired_device_count",
+    "new_device_count",
+    "alias",
+];
+
+/// Every field of an `adapter get` record, in display order.
+pub const ADAPTER_DETAIL_FIELDS: &[&str] = &[
+    "name",
+    "is_powered",
+    "is_pairable",
+    "is_discoverable",
+    "is_scanning",
+    "paired_device_count",
+    "new_device_count",
+    "alias",
+    "paired_devices",
+    "new_devices",
+];
+
+/// Every field of a device record, in display order.
+pub const DEVICE_FIELDS: &[&str] = &[
+    "address",
+    "alias",
+    "icon",
+    "is_paired",
+    "is_trusted",
+    "is_connected",
+    "is_favorite",
+    "battery_percentage",
+    "adapter",
+];
+
 /// A Bluetooth adapter (controller) as rendered by the CLI.
 #[expect(
     clippy::struct_excessive_bools,

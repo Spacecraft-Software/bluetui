@@ -52,7 +52,7 @@ pub fn check() -> Result<(), AppError> {
                     ErrorCode::RfkillBlocked,
                     ExitCode::RfkillBlocked,
                     "the Bluetooth device is soft blocked",
-                    "sudo rfkill unblock bluetooth",
+                    "rfkill unblock bluetooth",
                 ));
             }
             2 => {

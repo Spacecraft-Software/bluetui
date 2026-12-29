@@ -42,8 +42,14 @@ Requires BlueZ + D-Bus + `pkg-config` on the host (`libdbus` is vendored).
   **runnable** `hint` (a command, not prose) and a canonical `exit_code`
   (see `bluetui schema` → `x-exit-codes`).
 - Output mode is resolved once in `main()` via `output::resolve_mode` (flags →
-  `AI_AGENT`/`AGENT`/`CI` → TTY → pipe). The TUI must never run under an agent
-  env or a non-TTY.
+  `AI_AGENT`/`AGENT`/`CI` → TTY → pipe). `AI_AGENT` and `AGENT` count when set to
+  any non-empty value. The TUI must never run under an agent env or a non-TTY.
+- Usage errors from clap go through `cli::usage_error`, so they are structured too.
+- Everything else on stderr is a `diagnostic::Diagnostic` with a severity; never
+  `eprintln!` a message directly. Text from devices or arguments is sanitized
+  before it reaches a terminal.
+- A command's possible fields are listed in `commands::columns`; `--fields` is
+  checked against it before any side effect.
 - `bluetui schema` is valid JSON Schema Draft 2020-12; `bluetui describe`
   is the capability manifest. Both are pure (no BlueZ) and safe to invoke.
 
@@ -122,7 +128,7 @@ The main loop (`main.rs`): `tui.draw(&app)` → `tui.events.next()` → dispatch
 This fork is governed by The Steelbore Standard and the Spacecraft Software CLI Standard. Beyond the TUI above, the binary is **dual-mode**:
 
 - **Entry point (`main.rs`).** `output::resolve_mode` runs first; then a three-way branch: a noun-verb subcommand → `commands::dispatch` (machine output); `schema`/`describe` → pure introspection (no BlueZ); no subcommand → `run_tui` (the event loop, unchanged from upstream). The TUI never runs under `AI_AGENT`/`AGENT`/`CI` or a non-TTY.
-- **CLI layer.** `cli.rs` (clap: `Args` + flattened `GlobalFlags` + `Command` tree), `output.rs` (mode cascade + `Response<T>` envelope + `--fields` projection), `error.rs` (`AppError`/`ErrorCode`/`ExitCode`, `IntoAppError` anyhow bridge), `dto.rs` (serializable `AdapterDto`/`DeviceDto` — the live `Controller`/`Device` are not serializable), `bluetooth_query.rs` (read-only session reusing `Controller::get_all`), `commands.rs` (read + write handlers + hand-built JSON Schema/manifest), `time.rs` (jiff, ISO 8601 UTC `Z`). Phases 1–2 implement read and write commands; an MCP server is intentionally out of scope.
+- **CLI layer.** `cli.rs` (clap: `Args` + flattened `GlobalFlags` + `Command` tree), `output.rs` (mode cascade + `Response<T>` envelope + `--fields` projection), `error.rs` (`AppError`/`ErrorCode`/`ExitCode`, `IntoAppError` anyhow bridge), `dto.rs` (serializable `AdapterDto`/`DeviceDto` — the live `Controller`/`Device` are not serializable), `bluetooth_query.rs` (read-only session reusing `Controller::get_all`), `format.rs` (YAML, CSV and terminal tables), `diagnostic.rs` (severity-tagged messages), `commands.rs` (read + write handlers + hand-built JSON Schema/manifest), `time.rs` (jiff, ISO 8601 UTC `Z`). Phases 1–2 implement read and write commands; an MCP server is intentionally out of scope.
 - **Theme (`theme.rs`).** The `Steelbore` theme is the single source of truth for colors (Standard §11.1) — **no bare color literals in UI logic** (audit: the `rg` in `CONTRIBUTING.md` must match only `theme.rs`). `App` owns a `Theme`, built from `config.theme.to_theme()`, threaded by `&Theme` into every render fn. Background defaults to Void Navy, configurable to terminal-default.
 - **Text editing (`text_edit.rs`).** `handle_cua` provides CUA `Ctrl+C/X/V/Z/S` for the rename/PIN/passkey fields, with an app-local clipboard (no system-clipboard dep, per PFA §9).
 - **Snapshots.** `TestBackend` snapshots capture the character grid only (not colors), so theme changes don't churn them; layout/help-text changes do. CLI behavior is covered by `tests/cli.rs`.

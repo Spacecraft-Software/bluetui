@@ -60,27 +60,23 @@ impl EventHandler {
             loop {
                 let tick_delay = tick.tick();
                 let crossterm_event = reader.next().fuse();
-                tokio::select! {
-                  _ = tick_delay => {
-                    sender_task.send(Event::Tick).unwrap();
-                  }
-                  Some(Ok(evt)) = crossterm_event => {
-                    match evt {
-                      CrosstermEvent::Key(key) => {
-                        if key.kind == crossterm::event::KeyEventKind::Press {
-                          sender_task.send(Event::Key(key)).unwrap();
+                let event = tokio::select! {
+                    _ = tick_delay => Event::Tick,
+                    Some(Ok(event)) = crossterm_event => match event {
+                        CrosstermEvent::Key(key)
+                            if key.kind == crossterm::event::KeyEventKind::Press =>
+                        {
+                            Event::Key(key)
                         }
-                      },
-                      CrosstermEvent::Mouse(mouse) => {
-                        sender_task.send(Event::Mouse(mouse)).unwrap();
-                      },
-                      CrosstermEvent::Resize(x, y) => {
-                        sender_task.send(Event::Resize(x, y)).unwrap();
-                      },
-                      CrosstermEvent::FocusLost | CrosstermEvent::FocusGained | CrosstermEvent::Paste(_) => {},
-                    }
-                  }
+                        CrosstermEvent::Mouse(mouse) => Event::Mouse(mouse),
+                        CrosstermEvent::Resize(x, y) => Event::Resize(x, y),
+                        _ => continue,
+                    },
                 };
+                // The receiver is gone once the app is shutting down.
+                if sender_task.send(event).is_err() {
+                    break;
+                }
             }
         });
         Self {

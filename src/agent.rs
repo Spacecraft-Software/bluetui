@@ -70,7 +70,7 @@ pub async fn request_confirmation(request: RequestConfirmation, agent: AuthAgent
             request.device,
             request.passkey,
         )))
-        .unwrap();
+        .map_err(|_| ReqError::Canceled)?;
 
     tokio::select! {
     r = agent.rx_request_confirmation.recv() =>  {
@@ -99,7 +99,7 @@ pub async fn request_pin_code(request: RequestPinCode, agent: AuthAgent) -> ReqR
             request.adapter,
             request.device,
         )))
-        .unwrap();
+        .map_err(|_| ReqError::Canceled)?;
 
     tokio::select! {
     r = agent.rx_pin_code.recv() =>  {
@@ -124,7 +124,7 @@ pub async fn request_passkey(request: RequestPasskey, agent: AuthAgent) -> ReqRe
             request.adapter,
             request.device,
         )))
-        .unwrap();
+        .map_err(|_| ReqError::Canceled)?;
 
     tokio::select! {
     r = agent.rx_passkey.recv() =>  {
@@ -151,7 +151,7 @@ pub async fn display_pin_code(request: DisplayPinCode, agent: AuthAgent) -> ReqR
                 request.pincode,
             ),
         ))
-        .unwrap();
+        .map_err(|_| ReqError::Canceled)?;
 
     tokio::select! {
     _ = agent.rx_display_pin_code.recv() => {

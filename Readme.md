@@ -96,7 +96,8 @@ bluetui describe      # machine-readable capability manifest
 ```
 
 Output mode is auto-detected: an interactive terminal gets human output; a pipe
-or an agent environment (`AI_AGENT=1`) gets JSON. stdout carries data only —
+or an agent environment (`AI_AGENT` set) gets JSON; `--format` also offers
+`jsonl`, `yaml` and `csv`. stdout carries data only —
 errors are structured JSON on stderr with a runnable `hint` and a canonical exit
 code. Every data command accepts `--json`/`--format`, `--fields`, and the other
 global flags listed in `bluetui --help`.

@@ -16,6 +16,17 @@ const BIN: &str = env!("CARGO_BIN_EXE_bluetui");
 fn run(args: &[&str], envs: &[(&str, &str)]) -> Output {
     let mut command = Command::new(BIN);
     command.args(args);
+    // The developer's own environment must not decide the result.
+    for key in [
+        "AI_AGENT",
+        "AGENT",
+        "CI",
+        "NO_COLOR",
+        "FORCE_COLOR",
+        "CLICOLOR",
+    ] {
+        command.env_remove(key);
+    }
     for (key, value) in envs {
         command.env(key, value);
     }
@@ -203,5 +214,177 @@ fn describe_lists_scan_and_favorite() {
         .collect();
     for expected in ["adapter scan", "device favorite", "device unfavorite"] {
         assert!(names.contains(&expected), "{expected} must be listed");
+    }
+}
+
+// --- CLI Standard compliance (PRD M4) ---
+
+const ADDRESS: &str = "AA:BB:CC:DD:EE:FF";
+/// A real harness value: detection must not depend on it being `1`.
+const AGENT: (&str, &str) = ("AI_AGENT", "claude-code_2-1-218_agent");
+
+/// Asserts a structured failure with an empty stdout, and returns the error.
+fn failure(args: &[&str], envs: &[(&str, &str)], exit_code: i32) -> Value {
+    let out = run(args, envs);
+    assert_eq!(out.status.code(), Some(exit_code), "{args:?}");
+    assert!(out.stdout.is_empty(), "{args:?} must not write to stdout");
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(stderr.lines().count(), 1, "{args:?}: {stderr}");
+    let document: Value = serde_json::from_str(&stderr).expect("stderr must be JSON");
+    let error = document["error"].clone();
+    assert_eq!(error["exit_code"], exit_code);
+    for field in ["message", "hint", "command"] {
+        assert!(
+            error[field].as_str().is_some_and(|text| !text.is_empty()),
+            "{args:?}: {field} must not be empty"
+        );
+    }
+    error
+}
+
+#[test]
+fn usage_errors_are_structured() {
+    let error = failure(&["--bogus", "--json"], &[], 2);
+    assert_eq!(error["code"], "INVALID_ARGUMENT");
+    assert_eq!(error["hint"], "bluetui --help");
+
+    let error = failure(&["device", "list", "--bogus"], &[AGENT], 2);
+    assert_eq!(error["command"], "bluetui device list");
+    assert_eq!(error["hint"], "bluetui device list --help");
+
+    let error = failure(&["adapter", "power", "hci0"], &[], 2);
+    assert_eq!(error["code"], "MISSING_ARGUMENT");
+    assert!(error["hint"].as_str().unwrap().contains("<STATE>"));
+
+    let error = failure(&["device"], &[], 2);
+    assert_eq!(error["code"], "MISSING_ARGUMENT");
+
+    assert_eq!(failure(&[], &[], 2)["code"], "MISSING_ARGUMENT");
+}
+
+#[test]
+fn unsafe_and_out_of_range_values_are_rejected() {
+    let long = "x".repeat(249);
+    for args in [
+        ["device", "rename", ADDRESS, "bad\u{1b}[31mname"].as_slice(),
+        &["device", "rename", ADDRESS, &long],
+        &["adapter", "get", "hci0\u{7}"],
+        &["adapter", "scan", "hci0", "--duration", "0"],
+        &["adapter", "scan", "hci0", "--duration", "301"],
+    ] {
+        assert_eq!(failure(args, &[], 2)["code"], "INVALID_ARGUMENT");
+    }
+}
+
+#[test]
+fn unknown_fields_are_rejected_before_any_work() {
+    let error = failure(&["device", "connect", ADDRESS, "--fields", "bogus"], &[], 2);
+    let message = error["message"].as_str().unwrap();
+    assert!(message.contains("`bogus`") && message.contains("applied"));
+}
+
+#[test]
+fn unknown_schema_scope_is_not_found() {
+    assert_eq!(failure(&["schema", "bogus"], &[], 3)["code"], "NOT_FOUND");
+}
+
+#[test]
+fn unpair_hint_can_be_run_as_is() {
+    let error = failure(&["device", "unpair", ADDRESS], &[], 2);
+    assert_eq!(
+        error["hint"],
+        format!("bluetui device unpair {ADDRESS} --yes")
+    );
+}
+
+#[test]
+fn quiet_and_verbose_conflict_wherever_they_appear() {
+    for args in [["-q", "-v", "describe"], ["-q", "describe", "-v"]] {
+        assert_eq!(failure(&args, &[], 2)["code"], "INVALID_ARGUMENT");
+    }
+}
+
+#[test]
+fn severity_floor_controls_diagnostics() {
+    let stderr = |args: &[&str], envs: &[(&str, &str)]| {
+        let out = run(args, envs);
+        assert!(out.status.success(), "{args:?}");
+        String::from_utf8(out.stderr).unwrap()
+    };
+    let explore = ["describe", "--format", "explore"];
+    for envs in [&[][..], &[AGENT]] {
+        let document: Value = serde_json::from_str(&stderr(&explore, envs)).unwrap();
+        assert_eq!(document["diagnostic"]["severity"], "warn");
+        assert_eq!(document["diagnostic"]["code"], "TUI_FALLBACK");
+    }
+    assert_eq!(stderr(&["describe", "--format", "explore", "-q"], &[]), "");
+    assert_eq!(stderr(&["describe"], &[]), "");
+    assert!(stderr(&["describe", "-v"], &[AGENT]).contains("OUTPUT_MODE"));
+}
+
+#[test]
+fn yaml_and_csv_are_produced() {
+    let out = run(&["describe", "--format", "yaml"], &[]);
+    assert!(out.status.success());
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(text.starts_with("\"data\":\n") && text.contains("\n\"metadata\":\n"));
+
+    let args = ["describe", "--format", "csv", "--fields", "tool,version"];
+    let out = run(&args, &[]);
+    assert!(out.status.success());
+    let expected = format!("tool,version\nbluetui,{}\n", env!("CARGO_PKG_VERSION"));
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), expected);
+    assert!(out.stderr.starts_with(b"# {"), "metadata goes to stderr");
+}
+
+#[test]
+fn print0_ends_the_document_with_nul() {
+    let out = run(&["describe", "-0"], &[]);
+    assert_eq!(out.stdout.last(), Some(&0));
+}
+
+#[test]
+fn version_is_structured_when_json_is_requested() {
+    let out = run(&["--version", "--json"], &[]);
+    assert!(out.status.success());
+    let document: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(document["data"]["version"], env!("CARGO_PKG_VERSION"));
+    assert!(document["metadata"]["maintainer"].is_string());
+    assert!(document["metadata"]["website"].is_string());
+}
+
+#[test]
+fn describe_reports_the_detected_environment() {
+    for (envs, profile) in [
+        (&[AGENT][..], "agent"),
+        (&[("CI", "true")], "ci"),
+        (&[], "pipe"),
+    ] {
+        let out = run(&["describe"], envs);
+        let document: Value = serde_json::from_slice(&out.stdout).unwrap();
+        let environment = &document["data"]["environment"];
+        assert_eq!(environment["profile"], profile);
+        assert_eq!(environment["format"], "json");
+        assert_eq!(environment["color"], false);
+        assert_eq!(environment["interactive"], false);
+    }
+}
+
+#[test]
+fn every_command_has_examples_and_attribution_in_its_help() {
+    let out = run(&["describe"], &[]);
+    let document: Value = serde_json::from_slice(&out.stdout).unwrap();
+    for command in document["data"]["commands"].as_array().unwrap() {
+        let name = command["name"].as_str().unwrap();
+        let mut args: Vec<&str> = name.split(' ').collect();
+        args.push("--help");
+        let help = String::from_utf8(run(&args, &[]).stdout).unwrap();
+        let examples = help.split("Examples:").nth(1).expect(name);
+        assert!(
+            examples.matches(&format!("bluetui {name}")).count() >= 2,
+            "{name}"
+        );
+        assert!(examples.contains("--json"), "{name}");
+        assert!(examples.contains("Mohamed Hammad"), "{name}");
     }
 }

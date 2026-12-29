@@ -3,29 +3,25 @@
 
 use anyhow::{Context, Result};
 use bluer::Address;
-use std::{
-    fs::File,
-    io::{BufRead, BufReader},
-    str::FromStr,
-};
+use std::str::FromStr;
 
+/// Reads the favorite addresses. A missing file means there are none, and a line
+/// that is not an address is skipped so that it cannot hide the valid ones.
 pub fn read_favorite_devices_from_disk() -> Result<Vec<Address>> {
     let data_dir = dirs::data_dir()
         .context("unable to find data_dir")?
         .join("bluetui");
 
-    let file =
-        File::open(data_dir.join("favorites.txt")).context("unable to open favorites file")?;
+    let contents = match std::fs::read_to_string(data_dir.join("favorites.txt")) {
+        Ok(contents) => contents,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e).context("unable to read favorites file"),
+    };
 
-    let lines = BufReader::new(file).lines();
-
-    lines
-        .map(|line| {
-            let line = line?;
-            let addr = Address::from_str(&line)?;
-            Ok(addr)
-        })
-        .collect()
+    Ok(contents
+        .lines()
+        .filter_map(|line| Address::from_str(line.trim()).ok())
+        .collect())
 }
 
 pub fn save_favorite_devices_to_disk(favorite_devices: &[Address]) -> Result<()> {

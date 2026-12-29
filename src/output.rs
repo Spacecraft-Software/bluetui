@@ -7,13 +7,19 @@
 //! cascade) and §6 (the JSON envelope). stdout carries data only; diagnostics
 //! and errors go to stderr.
 
+use std::borrow::Cow;
+use std::ffi::OsString;
 use std::io::{IsTerminal, Write};
 
+use clap::ValueEnum;
 use serde::Serialize;
 use serde_json::Value;
 
 use crate::cli::{ColorWhen, Format, GlobalFlags};
+use crate::diagnostic::Severity;
+use crate::dto::DEVICE_FIELDS;
 use crate::error::{AppError, ErrorCode, ExitCode};
+use crate::format;
 
 pub(crate) const TOOL: &str = env!("CARGO_PKG_NAME");
 pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -40,6 +46,19 @@ pub enum OutputMode {
 }
 
 impl OutputMode {
+    /// The name shown to users and agents.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::HumanColor | Self::HumanPlain => "human",
+            Self::Json => "json",
+            Self::Jsonl => "jsonl",
+            Self::Yaml => "yaml",
+            Self::Csv => "csv",
+            Self::Explore => "explore",
+        }
+    }
+
     /// Returns `true` for machine-readable formats (json/jsonl/yaml/csv).
     #[must_use]
     pub fn is_machine(self) -> bool {
@@ -59,68 +78,142 @@ impl OutputMode {
     }
 }
 
-/// Resolves the output mode from flags, environment, and the terminal, applying
-/// the CLI Standard §5 cascade (first match wins).
+/// The output mode for one invocation, and what decided it.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Resolution {
+    /// The mode to render in.
+    pub mode: OutputMode,
+    /// The flag, variable, or terminal state that decided it.
+    pub source: &'static str,
+    /// `--format explore` was asked for but cannot run here.
+    pub explore_unavailable: bool,
+}
+
+/// The output flags that matter before (or without) a successful parse.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct RawFlags {
+    /// The format named by `--json` or `--format`.
+    pub format: Option<Format>,
+    /// Color was turned off by a flag.
+    pub no_color: bool,
+}
+
+impl RawFlags {
+    /// Scans raw arguments, so that a command line that fails to parse still
+    /// reports its error in the format the caller asked for.
+    #[must_use]
+    pub fn scan(args: &[OsString]) -> Self {
+        let mut flags = Self::default();
+        let mut json = false;
+        let mut args = args.iter().map(|arg| arg.to_string_lossy());
+        while let Some(arg) = args.next() {
+            let (name, value) = match arg.split_once('=') {
+                Some((name, value)) => (name.to_owned(), Some(value.to_owned())),
+                None => (arg.into_owned(), None),
+            };
+            match name.as_str() {
+                "--" => break,
+                "--json" => json = true,
+                "--no-color" => flags.no_color = true,
+                "--format" => {
+                    let value = value.or_else(|| args.next().map(Cow::into_owned));
+                    flags.format = value.and_then(|v| Format::from_str(&v, true).ok());
+                }
+                "--color" => {
+                    let value = value.or_else(|| args.next().map(Cow::into_owned));
+                    flags.no_color |= value.as_deref() == Some("never");
+                }
+                _ => {}
+            }
+        }
+        if json {
+            flags.format = Some(Format::Json);
+        }
+        flags
+    }
+}
+
+/// Resolves the output mode from parsed flags, environment, and the terminal.
 #[must_use]
-pub fn resolve_mode(globals: &GlobalFlags) -> OutputMode {
-    // 1. Explicit flag (`--json` is an alias for `--format json`).
+pub fn resolve_mode(globals: &GlobalFlags) -> Resolution {
+    // `--json` is an alias for `--format json`.
     let explicit = if globals.json {
         Some(Format::Json)
     } else {
         globals.format
     };
-    if let Some(fmt) = explicit {
-        return match fmt {
+    let color = if globals.no_color {
+        ColorWhen::Never
+    } else {
+        globals.color
+    };
+    resolve(explicit, color)
+}
+
+/// Applies the CLI Standard §5 cascade; the first match wins.
+#[must_use]
+pub fn resolve(explicit: Option<Format>, color: ColorWhen) -> Resolution {
+    let decided = |mode, source| Resolution {
+        mode,
+        source,
+        explore_unavailable: false,
+    };
+    if let Some(format) = explicit {
+        let mode = match format {
             Format::Json => OutputMode::Json,
             Format::Jsonl => OutputMode::Jsonl,
             Format::Yaml => OutputMode::Yaml,
             Format::Csv => OutputMode::Csv,
-            Format::Explore => resolve_explore(),
+            // Never trap an agent or a non-interactive shell in the TUI.
+            Format::Explore if is_agent_env() || is_dumb_term() || !stdout_is_terminal() => {
+                return Resolution {
+                    mode: OutputMode::Json,
+                    source: "no interactive terminal",
+                    explore_unavailable: true,
+                };
+            }
+            Format::Explore => OutputMode::Explore,
         };
+        return decided(mode, "a flag");
     }
-
-    // 2. Agent / CI environment forces non-interactive JSON.
-    if is_agent_env() || is_ci_env() {
-        return OutputMode::Json;
+    if is_agent_env() {
+        return decided(OutputMode::Json, "`AI_AGENT` or `AGENT`");
     }
-
-    // 3/4. Interactive terminal => human; otherwise machine JSON.
-    if std::io::stdout().is_terminal() {
-        if use_color(globals) {
+    if is_ci_env() {
+        return decided(OutputMode::Json, "`CI`");
+    }
+    if stdout_is_terminal() {
+        let mode = if use_color(color) {
             OutputMode::HumanColor
         } else {
             OutputMode::HumanPlain
-        }
+        };
+        decided(mode, "an interactive terminal")
     } else {
-        OutputMode::Json
+        decided(OutputMode::Json, "piped output")
     }
 }
 
-/// Guards `--format explore`: never trap an agent or a non-interactive shell in
-/// the TUI. Falls back to JSON with a one-line warning on stderr.
-fn resolve_explore() -> OutputMode {
-    if is_agent_env() || is_dumb_term() || !std::io::stdout().is_terminal() {
-        eprintln!(
-            r#"{{"warning":"--format explore is unavailable without an interactive terminal; falling back to --format json"}}"#
-        );
-        OutputMode::Json
-    } else {
-        OutputMode::Explore
-    }
+fn stdout_is_terminal() -> bool {
+    std::io::stdout().is_terminal()
 }
 
-fn env_truthy(name: &str) -> bool {
-    std::env::var(name).is_ok_and(|v| !v.is_empty() && v != "0" && v != "false")
+/// Returns `true` when `name` is set to anything but an empty string.
+fn env_set(name: &str) -> bool {
+    std::env::var_os(name).is_some_and(|value| !value.is_empty())
 }
 
-/// Returns `true` when an agent environment variable (`AI_AGENT`/`AGENT`) is set.
+/// Returns `true` when an agent environment variable (`AI_AGENT`/`AGENT`) is
+/// set. Presence is what counts: harnesses export descriptive strings.
 #[must_use]
 pub fn is_agent_env() -> bool {
-    env_truthy("AI_AGENT") || env_truthy("AGENT")
+    env_set("AI_AGENT") || env_set("AGENT")
 }
 
-fn is_ci_env() -> bool {
-    env_truthy("CI")
+/// Returns `true` when `CI` is set to a truthy value.
+#[must_use]
+pub fn is_ci_env() -> bool {
+    std::env::var("CI").is_ok_and(|v| !v.is_empty() && v != "0" && v != "false")
 }
 
 fn is_dumb_term() -> bool {
@@ -135,35 +228,26 @@ fn invoking_agent() -> Option<String> {
         ("CURSOR_AGENT", "cursor"),
         ("GEMINI_CLI", "gemini-cli"),
     ] {
-        if env_truthy(var) {
+        if env_set(var) {
             return Some(label.to_owned());
         }
     }
     None
 }
 
-fn use_color(globals: &GlobalFlags) -> bool {
-    if globals.no_color {
-        return false;
-    }
-    match globals.color {
+fn use_color(color: ColorWhen) -> bool {
+    match color {
         ColorWhen::Always => return true,
         ColorWhen::Never => return false,
         ColorWhen::Auto => {}
     }
-    if env_truthy("FORCE_COLOR") {
+    if env_set("FORCE_COLOR") {
         return true;
     }
-    if std::env::var_os("NO_COLOR").is_some() {
+    if env_set("NO_COLOR") || std::env::var("CLICOLOR").as_deref() == Ok("0") || is_dumb_term() {
         return false;
     }
-    if std::env::var("CLICOLOR").as_deref() == Ok("0") {
-        return false;
-    }
-    if is_dumb_term() {
-        return false;
-    }
-    std::io::stdout().is_terminal()
+    stdout_is_terminal()
 }
 
 /// The CLI Standard §6 response envelope: `{ metadata, data }`.
@@ -219,93 +303,172 @@ impl Metadata {
     }
 }
 
-/// Renders a [`Response`] to stdout in the given mode, applying optional
-/// `--fields` projection.
+/// Prints `--version` as a structured document (CLI Standard §3).
 ///
 /// # Errors
 ///
-/// Returns an [`AppError`] if serialization or writing fails, or if the
-/// requested format is not yet implemented (yaml/csv in Phase 1).
+/// Returns an [`AppError`] if serialization or writing fails.
+pub fn print_version(mode: OutputMode) -> Result<(), AppError> {
+    let data = serde_json::json!({
+        "tool": TOOL,
+        "version": VERSION,
+        "maintainer": MAINTAINER,
+        "website": WEBSITE,
+    });
+    let columns = ["tool", "version", "maintainer", "website"];
+    if mode == OutputMode::Csv {
+        return write_stdout(&format::csv(&data, &columns, '\n'));
+    }
+    let value = serde_json::to_value(Response::new("bluetui --version", data));
+    write_document(&value.map_err(serialize_err)?, mode, '\n')
+}
+
+/// Rejects `--fields` names that the command does not produce. Call this before
+/// doing any work, so that a typo cannot follow a side effect.
+///
+/// # Errors
+///
+/// Returns a usage error naming the first unknown field.
+pub fn check_fields(globals: &GlobalFlags, columns: &[&str]) -> Result<(), AppError> {
+    let unknown = globals
+        .fields
+        .iter()
+        .flatten()
+        .find(|field| !columns.contains(&field.as_str()));
+    match unknown {
+        None => Ok(()),
+        Some(field) => Err(AppError::new(
+            ErrorCode::InvalidArgument,
+            ExitCode::Usage,
+            if columns.is_empty() {
+                format!("`--fields {field}` is not supported by this command")
+            } else {
+                format!(
+                    "unknown field `{field}`; expected any of: {}",
+                    columns.join(", ")
+                )
+            },
+            "bluetui schema",
+        )),
+    }
+}
+
+/// Renders a [`Response`] to stdout in the given mode, applying `--fields`.
+///
+/// `columns` lists every field the command can produce, in display order.
+///
+/// # Errors
+///
+/// Returns an [`AppError`] if serialization or writing fails.
 pub fn render<T: Serialize>(
-    resp: &Response<T>,
+    response: &Response<T>,
     mode: OutputMode,
-    fields: Option<&[String]>,
-    print0: bool,
+    globals: &GlobalFlags,
+    columns: &[&str],
 ) -> Result<(), AppError> {
-    let mut value = serde_json::to_value(resp).map_err(serialize_err)?;
-    if let Some(fields) = fields {
+    let mut value = serde_json::to_value(response).map_err(serialize_err)?;
+    let requested: Option<Vec<&str>> = globals
+        .fields
+        .as_ref()
+        .map(|fields| fields.iter().map(String::as_str).collect());
+    if let Some(fields) = &requested {
         project_fields(&mut value, fields);
     }
-    emit_value(&value, mode, print0)
+    let end = terminator(globals);
+    let text = match mode {
+        OutputMode::Json | OutputMode::Jsonl | OutputMode::Yaml => {
+            return emit_value(&value, mode, globals);
+        }
+        OutputMode::Csv => {
+            // CSV has no envelope, so the metadata goes to stderr as a comment.
+            if Severity::floor(globals) <= Severity::Ok {
+                eprintln!("# {}", value["metadata"]);
+            }
+            format::csv(&value["data"], requested.as_deref().unwrap_or(columns), end)
+        }
+        OutputMode::HumanColor | OutputMode::HumanPlain | OutputMode::Explore => {
+            let table = if value["data"].is_array() && columns == DEVICE_FIELDS {
+                format::DEVICE_TABLE
+            } else {
+                columns
+            };
+            format::human(&value["data"], requested.as_deref().unwrap_or(table), end)
+        }
+    };
+    write_stdout(&text)
 }
 
-/// Writes a raw JSON [`Value`] to stdout in the given mode (used by `schema`,
-/// which emits a bare JSON Schema rather than an enveloped response).
+/// Writes a whole JSON document (such as the bare JSON Schema) to stdout.
 ///
 /// # Errors
 ///
-/// Returns an [`AppError`] on serialization/IO failure or an unsupported format.
-pub fn emit_value(value: &Value, mode: OutputMode, print0: bool) -> Result<(), AppError> {
-    match mode {
-        OutputMode::Jsonl => emit_jsonl(value, print0),
-        OutputMode::Yaml | OutputMode::Csv => Err(format_unsupported(mode)),
-        // Machine JSON is compact; human modes pretty-print the same document.
-        _ => emit_json(value, !mode.is_machine()),
-    }
+/// Returns an [`AppError`] on write failure, or a usage error for CSV, which
+/// cannot represent a nested document.
+pub fn emit_value(value: &Value, mode: OutputMode, globals: &GlobalFlags) -> Result<(), AppError> {
+    write_document(value, mode, terminator(globals))
 }
 
-fn emit_json(value: &Value, pretty: bool) -> Result<(), AppError> {
-    let rendered = if pretty {
-        serde_json::to_string_pretty(value)
-    } else {
-        serde_json::to_string(value)
-    }
-    .map_err(serialize_err)?;
-    let stdout = std::io::stdout();
-    let mut lock = stdout.lock();
-    writeln!(lock, "{rendered}").map_err(io_err)
+fn write_document(value: &Value, mode: OutputMode, end: char) -> Result<(), AppError> {
+    let text = match mode {
+        OutputMode::Json => format!("{value}{end}"),
+        OutputMode::Jsonl => match value.get("data") {
+            Some(Value::Array(items)) => items
+                .iter()
+                .flat_map(|item| [item.to_string(), end.to_string()])
+                .collect(),
+            Some(record) => format!("{record}{end}"),
+            None => format!("{value}{end}"),
+        },
+        OutputMode::Yaml => format!("{}{end}", format::yaml(value).trim_end()),
+        OutputMode::Csv => {
+            return Err(AppError::new(
+                ErrorCode::InvalidArgument,
+                ExitCode::Usage,
+                "`--format csv` cannot represent this nested document",
+                "bluetui schema --format json",
+            ));
+        }
+        OutputMode::HumanColor | OutputMode::HumanPlain | OutputMode::Explore => {
+            format!("{value:#}{end}")
+        }
+    };
+    write_stdout(&text)
 }
 
-fn emit_jsonl(value: &Value, print0: bool) -> Result<(), AppError> {
-    let data = value.get("data").unwrap_or(value);
-    let terminator = if print0 { '\0' } else { '\n' };
-    let stdout = std::io::stdout();
-    let mut lock = stdout.lock();
-    match data {
-        Value::Array(items) => {
-            for item in items {
-                let line = serde_json::to_string(item).map_err(serialize_err)?;
-                write!(lock, "{line}{terminator}").map_err(io_err)?;
-            }
-        }
-        other => {
-            let line = serde_json::to_string(other).map_err(serialize_err)?;
-            write!(lock, "{line}{terminator}").map_err(io_err)?;
-        }
+/// The record terminator: NUL under `--print0`, otherwise a newline.
+fn terminator(globals: &GlobalFlags) -> char {
+    if globals.print0 { '\0' } else { '\n' }
+}
+
+fn write_stdout(text: &str) -> Result<(), AppError> {
+    let mut stdout = std::io::stdout().lock();
+    match stdout
+        .write_all(text.as_bytes())
+        .and_then(|()| stdout.flush())
+    {
+        // The reader (for example `head`) has seen enough; that is not a failure.
+        Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => Ok(()),
+        result => result.map_err(io_err),
     }
-    Ok(())
 }
 
 /// Retains only the requested `fields` within each record of `data.*`, leaving
 /// `metadata` intact (CLI Standard §6 token economy).
-fn project_fields(value: &mut Value, fields: &[String]) {
-    let Some(data) = value.get_mut("data") else {
-        return;
-    };
-    match data {
-        Value::Array(items) => {
-            for item in items.iter_mut() {
+fn project_fields(value: &mut Value, fields: &[&str]) {
+    match value.get_mut("data") {
+        Some(Value::Array(items)) => {
+            for item in items {
                 retain_fields(item, fields);
             }
         }
-        object @ Value::Object(_) => retain_fields(object, fields),
-        _ => {}
+        Some(record) => retain_fields(record, fields),
+        None => {}
     }
 }
 
-fn retain_fields(value: &mut Value, fields: &[String]) {
+fn retain_fields(value: &mut Value, fields: &[&str]) {
     if let Value::Object(map) = value {
-        map.retain(|key, _| fields.iter().any(|field| field == key));
+        map.retain(|key, _| fields.contains(&key.as_str()));
     }
 }
 
@@ -323,17 +486,34 @@ fn io_err(e: std::io::Error) -> AppError {
         ErrorCode::InternalError,
         ExitCode::Internal,
         format!("failed to write output: {e}"),
-        String::new(),
+        "bluetui describe --json",
     )
 }
 
-fn format_unsupported(mode: OutputMode) -> AppError {
-    AppError::new(
-        ErrorCode::FeatureUnavailable,
-        ExitCode::General,
-        format!("output format {mode:?} is not yet implemented in this release"),
-        "bluetui --json <command>",
-    )
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scan(args: &[&str]) -> RawFlags {
+        RawFlags::scan(&args.iter().map(OsString::from).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn raw_flags_find_the_requested_format() {
+        assert_eq!(scan(&["--bogus", "--json"]).format, Some(Format::Json));
+        assert_eq!(scan(&["--format=yaml"]).format, Some(Format::Yaml));
+        assert_eq!(scan(&["--format", "csv"]).format, Some(Format::Csv));
+        assert_eq!(scan(&["--json", "--format=csv"]).format, Some(Format::Json));
+        assert_eq!(scan(&["--format"]).format, None);
+        assert_eq!(scan(&["--", "--json"]).format, None);
+    }
+
+    #[test]
+    fn raw_flags_find_color_opt_out() {
+        assert!(scan(&["--no-color"]).no_color);
+        assert!(scan(&["--color", "never"]).no_color);
+        assert!(!scan(&["--color=always"]).no_color);
+    }
 }
 
 // Rust guideline compliant 2026-05-18

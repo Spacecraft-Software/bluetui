@@ -12,6 +12,7 @@
 
 use serde::Serialize;
 
+use crate::diagnostic::{Severity, colors_stderr, human_lines};
 use crate::output::OutputMode;
 
 /// Canonical process exit codes (CLI Standard §4).
@@ -75,12 +76,28 @@ pub enum ErrorCode {
     RfkillBlocked,
     /// The configuration is missing or invalid.
     ConfigInvalid,
-    /// A requested feature (e.g. an output format) is not yet implemented.
-    FeatureUnavailable,
     /// A Bluetooth operation (connect, pair, trust, ...) failed.
     OperationFailed,
     /// A destructive operation needs explicit confirmation (`--yes`).
     ConfirmationRequired,
+}
+
+impl ErrorCode {
+    /// Every code, as documented by `bluetui schema`.
+    pub const ALL: [Self; 12] = [
+        Self::NotFound,
+        Self::PermissionDenied,
+        Self::InvalidArgument,
+        Self::MissingArgument,
+        Self::Conflict,
+        Self::DependencyMissing,
+        Self::InternalError,
+        Self::BluetoothUnavailable,
+        Self::RfkillBlocked,
+        Self::ConfigInvalid,
+        Self::OperationFailed,
+        Self::ConfirmationRequired,
+    ];
 }
 
 /// A structured, agent-friendly error.
@@ -133,9 +150,18 @@ impl AppError {
         self
     }
 
+    /// Sets the command only when nothing more specific was recorded.
+    #[must_use]
+    pub fn or_command(mut self, command: &str) -> Self {
+        if self.command.is_empty() {
+            command.clone_into(&mut self.command);
+        }
+        self
+    }
+
     /// Writes the error to stderr in the form appropriate for `mode` and returns
     /// the numeric exit code. Machine modes emit a single-line `{"error": …}`
-    /// object; human modes emit a concise `error:`/`hint:` pair.
+    /// object; human modes emit an `[ERROR]` line and an indented hint.
     #[must_use]
     pub fn emit(&self, mode: OutputMode) -> i32 {
         if mode.is_machine() {
@@ -144,10 +170,11 @@ impl AppError {
                 eprintln!("{line}");
             }
         } else {
-            eprintln!("error: {}", self.message);
-            if !self.hint.is_empty() {
-                eprintln!("       hint: {}", self.hint);
-            }
+            let color = colors_stderr(mode);
+            eprint!(
+                "{}",
+                human_lines(Severity::Error, &self.message, &self.hint, color)
+            );
         }
         self.exit_code
     }
@@ -170,7 +197,7 @@ impl From<anyhow::Error> for AppError {
             ErrorCode::InternalError,
             ExitCode::Internal,
             error.to_string(),
-            String::new(),
+            "bluetui describe --json",
         )
     }
 }

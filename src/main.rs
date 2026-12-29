@@ -9,38 +9,106 @@
 //! the interactive TUI on a terminal, or returns a structured error when no
 //! interactive terminal is available (agent / piped output).
 
+use std::ffi::OsString;
+use std::{io, process::ExitCode as ProcessExitCode, sync::Arc};
+
 use bluetui::{
     app::{App, FocusedBlock},
-    cli,
+    cli::{self, ColorWhen},
     config::Config,
-    error::{AppError, ErrorCode, ExitCode},
+    diagnostic::{self, Diagnostic, Severity},
+    error::{AppError, ErrorCode, ExitCode, IntoAppError},
     event::{Event, EventHandler},
     handler::handle_key_events,
-    output::{self, OutputMode},
+    output::{self, OutputMode, RawFlags},
     rfkill,
     tui::Tui,
 };
-use clap::Parser;
+use clap::{Parser, error::ErrorKind};
 use ratatui::{Terminal, backend::CrosstermBackend};
-use std::{io, process::ExitCode as ProcessExitCode, sync::Arc};
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ProcessExitCode {
-    let args = cli::Args::parse();
+    let raw: Vec<OsString> = std::env::args_os().collect();
+    let args = match cli::Args::try_parse_from(&raw) {
+        Ok(args) => args,
+        Err(error) => return exit(unparsed(&error, &raw)),
+    };
+    let globals = &args.globals;
 
     // Resolve the output mode before any side effect so early errors (rfkill,
     // config) are emitted in the right form.
-    let mode = output::resolve_mode(&args.globals);
+    let resolution = output::resolve_mode(globals);
+    let mode = resolution.mode;
+    let command = args.command.as_ref().map_or("bluetui", cli::Command::path);
 
-    let code = match &args.command {
-        Some(command) => match bluetui::commands::dispatch(command, &args.globals, mode).await {
-            Ok(code) => code,
-            Err(error) => error.emit(mode),
-        },
-        None => run_default(&args.globals, mode).await,
-    };
+    if globals.quiet && globals.verbose > 0 {
+        let error = AppError::new(
+            ErrorCode::InvalidArgument,
+            ExitCode::Usage,
+            "`--quiet` cannot be used with `--verbose`",
+            format!("{command} --help"),
+        );
+        return exit(error.with_command(command).emit(mode));
+    }
 
+    let floor = Severity::floor(globals);
+    if resolution.explore_unavailable {
+        Diagnostic::new(
+            Severity::Warn,
+            diagnostic::TUI_FALLBACK,
+            "interactive explore mode is unavailable; falling back to `--format json`",
+            command,
+        )
+        .with_hint("bluetui describe --json")
+        .emit(mode, floor);
+    }
+    Diagnostic::new(
+        Severity::Info,
+        diagnostic::OUTPUT_MODE,
+        format!(
+            "output mode `{}` was chosen by {}",
+            mode.name(),
+            resolution.source
+        ),
+        command,
+    )
+    .emit(mode, floor);
+
+    exit(match &args.command {
+        Some(command) => bluetui::commands::dispatch(command, globals, mode)
+            .await
+            .unwrap_or_else(|error| error.emit(mode)),
+        None => run_default(globals, mode).await,
+    })
+}
+
+fn exit(code: i32) -> ProcessExitCode {
     ProcessExitCode::from(u8::try_from(code).unwrap_or(1))
+}
+
+/// Handles everything clap does not return as parsed arguments: `--help`,
+/// `--version`, and usage errors. Returns the exit code.
+fn unparsed(error: &clap::Error, raw: &[OsString]) -> i32 {
+    let flags = RawFlags::scan(raw);
+    let color = if flags.no_color {
+        ColorWhen::Never
+    } else {
+        ColorWhen::Auto
+    };
+    let mode = output::resolve(flags.format, color).mode;
+    match error.kind() {
+        ErrorKind::DisplayVersion if flags.format.is_some() && mode.is_machine() => {
+            output::print_version(mode)
+                .map_or_else(|error| error.emit(mode), |()| ExitCode::Success.as_i32())
+        }
+        // A closed pipe is the only way printing fails, and nobody is reading.
+        ErrorKind::DisplayHelp | ErrorKind::DisplayVersion => {
+            let _ = error.print();
+            ExitCode::Success.as_i32()
+        }
+        _ => cli::usage_error(error, raw).emit(mode),
+    }
 }
 
 /// Handles the no-subcommand case: launch the TUI on an interactive terminal,
@@ -49,7 +117,7 @@ async fn run_default(globals: &cli::GlobalFlags, mode: OutputMode) -> i32 {
     if mode.is_human() || mode.is_tui() {
         match run_tui(globals).await {
             Ok(()) => ExitCode::Success.as_i32(),
-            Err(error) => error.emit(mode),
+            Err(error) => error.or_command("bluetui").emit(mode),
         }
     } else {
         AppError::new(
@@ -58,13 +126,12 @@ async fn run_default(globals: &cli::GlobalFlags, mode: OutputMode) -> i32 {
             "no subcommand was given and no interactive terminal is available",
             "bluetui describe --json",
         )
+        .with_command("bluetui")
         .emit(mode)
     }
 }
 
-/// Sets up the terminal, builds the [`App`], and runs the event loop. This is
-/// the original single-mode entry point, unchanged except that startup errors
-/// now flow through [`AppError`] instead of `exit(1)`.
+/// Sets up the terminal, runs the event loop, and restores the terminal.
 async fn run_tui(globals: &cli::GlobalFlags) -> Result<(), AppError> {
     rfkill::check()?;
 
@@ -77,44 +144,42 @@ async fn run_tui(globals: &cli::GlobalFlags) -> Result<(), AppError> {
     let events = EventHandler::new(1_000);
     let mut tui = Tui::new(terminal, events);
 
-    tui.init()?;
-
-    let mut app = match App::new(config.clone(), tui.events.sender.clone()).await {
-        Ok(app) => app,
-        Err(e) => {
-            tui.exit()?;
-            return Err(AppError::new(
-                ErrorCode::BluetoothUnavailable,
-                ExitCode::BluetoothUnavailable,
-                e.to_string(),
-                "rfkill list bluetooth",
-            ));
-        }
+    // Restore the terminal on every path out, then report what went wrong.
+    let result = match tui.init() {
+        Ok(()) => event_loop(&mut tui, config).await,
+        Err(error) => Err(error.into()),
     };
+    tui.exit()?;
+    result
+}
 
-    let mut exit_error_message = None;
+/// Runs the TUI until the user quits or something fails.
+async fn event_loop(
+    tui: &mut Tui<CrosstermBackend<io::Stdout>>,
+    config: Arc<Config>,
+) -> Result<(), AppError> {
+    let mut app = App::new(config.clone(), tui.events.sender.clone())
+        .await
+        .into_app(
+            ErrorCode::BluetoothUnavailable,
+            ExitCode::BluetoothUnavailable,
+            "rfkill list bluetooth",
+        )?;
 
     while app.running {
         tui.draw(&mut app)?;
         match tui.events.next().await? {
             Event::Tick => {
-                if let Err(e) = app.tick().await {
-                    exit_error_message = Some(e);
-                    break;
-                }
+                app.tick().await?;
             }
             Event::Key(key_event) => {
-                if let Err(e) = handle_key_events(
+                handle_key_events(
                     key_event,
                     &mut app,
                     tui.events.sender.clone(),
                     config.clone(),
                 )
-                .await
-                {
-                    exit_error_message = Some(e);
-                    break;
-                }
+                .await?;
             }
             Event::Notification(notification) => {
                 app.notifications.push(notification);
@@ -209,12 +274,6 @@ async fn run_tui(globals: &cli::GlobalFlags) -> Result<(), AppError> {
 
             Event::Mouse(_) | Event::Resize(_, _) => {}
         }
-    }
-
-    tui.exit()?;
-
-    if let Some(error) = exit_error_message {
-        return Err(error.into());
     }
 
     Ok(())

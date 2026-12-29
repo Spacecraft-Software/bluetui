@@ -13,7 +13,7 @@ license: GPL-3.0-only
 A Spacecraft Software dual-mode Bluetooth manager. Use the noun-verb CLI for
 scripting and agents; run it bare in a terminal for the interactive TUI.
 
-## Capability surface (Phase 1, read-only)
+## Capability surface
 
 | Command | Purpose |
 |---------|---------|
@@ -38,7 +38,7 @@ run. An MCP server is intentionally out of scope for this project.
 
 `--json` · `--format json|jsonl|yaml|csv|explore` · `--fields a,b` · `--dry-run`
 · `--verbose` · `--quiet` · `--no-color` · `--color auto|always|never`
-· `--absolute-time` · `--print0` · `--yes`/`--force` · `--config-path <path>`
+· `--absolute-time` · `--print0` · `--yes`/`--force` · `--config-path <path>` · `--ascii`
 
 ## Conventions
 
@@ -48,7 +48,9 @@ run. An MCP server is intentionally out of scope for this project.
   stderr, where `hint` is a runnable command.
 - Exit codes: `0` ok, `2` usage, `3` not-found, `10` bluetooth-unavailable,
   `11` rfkill-blocked, `12` invalid-config (full map in `bluetui schema`).
-- Set `AI_AGENT=1` to force non-interactive JSON output.
+- Any non-empty `AI_AGENT` or `AGENT` forces non-interactive JSON output.
+- Other messages: single-line `{"diagnostic": {severity, code, message, ...}}` on
+  stderr; agents see `warn` and above unless `--verbose` is given.
 
 ## Examples
 

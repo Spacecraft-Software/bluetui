@@ -32,7 +32,8 @@ impl<B: Backend> Tui<B> {
 
         let panic_hook = panic::take_hook();
         panic::set_hook(Box::new(move |panic| {
-            Self::reset().expect("failed to reset the terminal");
+            // Best effort: panicking again here would abort without a message.
+            let _ = Self::reset();
             panic_hook(panic);
         }));
 

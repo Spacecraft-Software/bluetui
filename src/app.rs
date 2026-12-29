@@ -810,7 +810,7 @@ impl App {
                 self.controller_state.select(None);
             } else {
                 let next_i = if let Some(i) = self.controller_state.selected() {
-                    (i - 1).min(self.controllers.len() - 1)
+                    i.saturating_sub(1).min(self.controllers.len() - 1)
                 } else {
                     0
                 };
@@ -861,11 +861,53 @@ impl App {
             }
         }
 
+        // The lists can shrink under a selection; an index past the end would
+        // panic at the next key press.
+        if let Some(controller) = self
+            .controller_state
+            .selected()
+            .and_then(|index| self.controllers.get(index))
+        {
+            clamp_selection(
+                &mut self.paired_devices_state,
+                controller.paired_devices.len(),
+            );
+            clamp_selection(&mut self.new_devices_state, controller.new_devices.len());
+        }
+
         Ok(())
     }
 
     pub fn quit(&mut self) {
         let _ = save_favorite_devices_to_disk(&self.favorite_devices);
         self.running = false;
+    }
+}
+
+/// Moves a selection that is past the end of a list of `len` items back into it.
+fn clamp_selection(state: &mut TableState, len: usize) {
+    if let Some(index) = state.selected()
+        && index >= len
+    {
+        state.select(len.checked_sub(1));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selection_follows_a_shrinking_list() {
+        for (selected, len, expected) in [
+            (Some(3), 2, Some(1)),
+            (Some(0), 0, None),
+            (Some(1), 2, Some(1)),
+            (None, 5, None),
+        ] {
+            let mut state = TableState::default().with_selected(selected);
+            clamp_selection(&mut state, len);
+            assert_eq!(state.selected(), expected);
+        }
     }
 }

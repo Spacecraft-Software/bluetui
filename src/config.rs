@@ -354,7 +354,7 @@ impl Config {
                     ErrorCode::ConfigInvalid,
                     ExitCode::ConfigInvalid,
                     "could not determine the user configuration directory",
-                    "bluetui --config-path <path-to-config.toml>",
+                    "bluetui --help",
                 )
             })?;
             dir.join("bluetui").join("config.toml")
@@ -368,8 +368,8 @@ impl Config {
                 return Err(AppError::new(
                     ErrorCode::ConfigInvalid,
                     ExitCode::ConfigInvalid,
-                    format!("could not read config file {}: {e}", conf_path.display()),
-                    "bluetui --config-path <existing-config.toml>",
+                    format!("could not read config file `{}`: {e}", conf_path.display()),
+                    "bluetui --help",
                 ));
             }
         };
@@ -378,8 +378,12 @@ impl Config {
             AppError::new(
                 ErrorCode::ConfigInvalid,
                 ExitCode::ConfigInvalid,
-                format!("invalid configuration: {e}"),
-                "bluetui describe --json",
+                format!(
+                    "invalid configuration in `{}`: {}",
+                    conf_path.display(),
+                    e.message()
+                ),
+                "bluetui --help",
             )
         })
     }

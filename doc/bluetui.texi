@@ -6,7 +6,7 @@
 @documentlanguage en
 @c %**end of header
 
-@set VERSION 0.8.1
+@set VERSION 0.8.3
 @set UPDATED 2026-06-24
 
 @copying
@@ -97,21 +97,23 @@ Restrict output records to the listed fields.
 @item --dry-run
 Emit an action plan instead of performing side effects.
 @item --verbose, -v
-Increase diagnostic output on stderr.
+Show all diagnostics on stderr, including informational ones.
 @item --quiet, -q
-Suppress non-error stderr output.
+Show only errors on stderr.  Cannot be combined with @option{--verbose}.
 @item --no-color
 Disable ANSI color.
 @item --color @var{when}
 @code{auto}, @code{always}, or @code{never}.
 @item --absolute-time
-Render absolute UTC timestamps in human mode.
+Accepted for consistency; no command shows relative time.
 @item --print0, -0
-Use NUL record separators for filename-safe piping.
+End each record or document with NUL instead of a newline.
 @item --yes, --force
 Skip interactive confirmation in non-TTY mode.
 @item --config-path @var{path}
-Use an explicit configuration file.
+Use an explicit configuration file.  @option{--config} is an alias.
+@item --ascii
+Draw the TUI without Nerd Font icons.
 @item --help, -h
 Print help (with a maintainer/URL footer).
 @item --version
@@ -121,9 +123,7 @@ Print the version and attribution.
 @node Commands
 @chapter Commands
 
-Phase 1 provides read-only data commands plus introspection.  Mutating verbs
-(connect, pair, trust, power, scan, rename, favorite) and an MCP server are
-planned for later phases.
+Commands that change something accept @option{--dry-run}.
 
 @table @code
 @item bluetui adapter list
@@ -134,6 +134,25 @@ Show one adapter (for example @code{hci0}) including its devices.
 List devices, optionally scoped to a single adapter.
 @item bluetui device get @var{address}
 Show one device by address (@code{AA:BB:CC:DD:EE:FF}).
+@item bluetui adapter power @var{name} on|off
+@itemx bluetui adapter pairable @var{name} on|off
+@itemx bluetui adapter discoverable @var{name} on|off
+Change an adapter setting.
+@item bluetui adapter scan @var{name} [--duration @var{seconds}]
+Look for nearby devices for 1 to 300 seconds (5 by default), then list them.
+@item bluetui device connect @var{address}
+@itemx bluetui device disconnect @var{address}
+@itemx bluetui device trust @var{address}
+@itemx bluetui device untrust @var{address}
+@itemx bluetui device pair @var{address}
+Change the state of a device.
+@item bluetui device unpair @var{address} --yes
+Remove a device.  This needs @option{--yes} except in a dry run.
+@item bluetui device rename @var{address} @var{alias}
+Set the name shown for a device.
+@item bluetui device favorite @var{address}
+@itemx bluetui device unfavorite @var{address}
+Mark or unmark a favorite.  Favorites are stored locally.
 @item bluetui schema [@var{noun} [@var{verb}]]
 Print a JSON Schema (Draft 2020-12) describing commands and output.
 @item bluetui describe
@@ -159,7 +178,15 @@ On failure, machine mode prints a single-line error object to stderr:
 @{ "error": @{ "code", "exit_code", "message", "hint", "timestamp", ... @} @}
 @end example
 
-The @code{hint} is always a runnable command.  Exit codes follow the canonical
+Other messages use the key @code{diagnostic} and carry a @code{severity} of
+@code{info}, @code{ok} or @code{warn}.  On a terminal, every message starts with
+@code{[ERROR]}, @code{[WARN]}, @code{[OK]} or @code{[INFO]} instead.
+
+With @option{--format csv} there is no envelope, so the metadata is printed to
+standard error as a comment.
+
+The @code{hint} is a runnable command; for a missing argument it is the full
+invocation to complete.  Exit codes follow the canonical
 map: @code{0} success, @code{2} usage error, @code{3} not found,
 @code{4} permission denied, @code{5} conflict, @code{10} bluetooth unavailable,
 @code{11} rfkill blocked, @code{12} invalid configuration, @code{70} internal

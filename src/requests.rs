@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2024 Badr Badri <contact@pythops.com>
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::{borrow::Cow, fmt::Write};
+use std::borrow::Cow;
 
 use crate::requests::{
     confirmation::Confirmation, display_passkey::DisplayPasskey, display_pin_code::DisplayPinCode,
@@ -46,9 +46,7 @@ fn pad_str(input: &str, length: usize) -> Cow<'_, str> {
     if current_length >= length {
         Cow::Borrowed(input)
     } else {
-        let mut s = String::with_capacity(length);
-        write!(&mut s, "{:<width$}", input, width = length).unwrap();
-        Cow::Owned(s)
+        Cow::Owned(format!("{input:<length$}"))
     }
 }
 
@@ -57,8 +55,6 @@ fn pad_string(input: String, length: usize) -> String {
     if current_length >= length {
         input
     } else {
-        let mut s = String::with_capacity(length);
-        write!(&mut s, "{:<width$}", input, width = length).unwrap();
-        s
+        format!("{input:<length$}")
     }
 }

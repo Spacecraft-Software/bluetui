@@ -17,14 +17,45 @@ use serde_json::{Value, json};
 
 use crate::bluetooth::Controller;
 use crate::bluetooth_query;
-use crate::cli::{AdapterCommand, Command, DeviceCommand, GlobalFlags, OnOff, SchemaArgs};
-use crate::dto::{AdapterDto, DeviceDto};
+use crate::cli::{
+    AdapterCommand, Command, DeviceCommand, GlobalFlags, MAX_ALIAS_BYTES, MAX_SCAN_SECONDS, OnOff,
+    SchemaArgs,
+};
+use crate::diagnostic::{self, Diagnostic, Severity};
+use crate::dto::{ADAPTER_DETAIL_FIELDS, ADAPTER_FIELDS, AdapterDto, DEVICE_FIELDS, DeviceDto};
 use crate::error::{AppError, ErrorCode, ExitCode, IntoAppError};
 use crate::favorite::{read_favorite_devices_from_disk, save_favorite_devices_to_disk};
-use crate::output::{self, MAINTAINER, OutputMode, Response, TOOL, VERSION, WEBSITE};
+use crate::output::{
+    self, MAINTAINER, OutputMode, Response, TOOL, VERSION, WEBSITE, is_agent_env, is_ci_env,
+};
 
 /// Hint pointing at the most useful recovery command for BlueZ failures.
 const BLUEZ_HINT: &str = "rfkill list bluetooth";
+
+/// Fields of the result of a write command.
+const ACTION_FIELDS: &[&str] = &["action", "target", "state", "dry_run", "applied"];
+/// Fields of an `adapter scan` result, including those of its dry run.
+const SCAN_FIELDS: &[&str] = &[
+    "adapter",
+    "duration_seconds",
+    "discovered",
+    "action",
+    "target",
+    "dry_run",
+    "applied",
+];
+/// Fields of the `describe` manifest.
+const DESCRIBE_FIELDS: &[&str] = &[
+    "tool",
+    "version",
+    "maintainer",
+    "website",
+    "environment",
+    "commands",
+    "global_flags",
+    "output_formats",
+    "exit_codes",
+];
 
 /// Routes a parsed [`Command`] to its handler.
 ///
@@ -37,11 +68,34 @@ pub async fn dispatch(
     globals: &GlobalFlags,
     mode: OutputMode,
 ) -> Result<i32, AppError> {
+    let result = async {
+        output::check_fields(globals, columns(command))?;
+        match command {
+            Command::Adapter { verb } => adapter(verb, globals, mode).await,
+            Command::Device { verb } => device(verb, globals, mode).await,
+            Command::Schema(args) => schema(args, mode, globals),
+            Command::Describe => describe(globals, mode),
+        }
+    }
+    .await;
+    result.map_err(|error: AppError| error.or_command(command.path()))
+}
+
+/// Every field that `command` can output, in display order.
+fn columns(command: &Command) -> &'static [&'static str] {
     match command {
-        Command::Adapter { verb } => adapter(verb, globals, mode).await,
-        Command::Device { verb } => device(verb, globals, mode).await,
-        Command::Schema(args) => schema(args, mode, globals.print0),
-        Command::Describe => describe(globals, mode),
+        Command::Adapter { verb } => match verb {
+            AdapterCommand::List => ADAPTER_FIELDS,
+            AdapterCommand::Get { .. } => ADAPTER_DETAIL_FIELDS,
+            AdapterCommand::Scan { .. } => SCAN_FIELDS,
+            _ => ACTION_FIELDS,
+        },
+        Command::Device { verb } => match verb {
+            DeviceCommand::List { .. } | DeviceCommand::Get { .. } => DEVICE_FIELDS,
+            _ => ACTION_FIELDS,
+        },
+        Command::Schema(_) => &[],
+        Command::Describe => DESCRIBE_FIELDS,
     }
 }
 
@@ -55,20 +109,20 @@ async fn adapter(
         AdapterCommand::List => {
             let data: Vec<AdapterDto> = controllers.iter().map(AdapterDto::summary).collect();
             let response = Response::new("bluetui adapter list", data);
-            output::render(&response, mode, globals.fields.as_deref(), globals.print0)?;
+            output::render(&response, mode, globals, ADAPTER_FIELDS)?;
         }
         AdapterCommand::Get { name } => {
             let Some(controller) = controllers.iter().find(|c| &c.name == name) else {
                 return Err(AppError::new(
                     ErrorCode::NotFound,
                     ExitCode::NotFound,
-                    format!("adapter {name:?} not found"),
+                    format!("adapter `{name}` not found"),
                     "bluetui adapter list --json",
                 )
                 .with_command("bluetui adapter get"));
             };
             let response = Response::new("bluetui adapter get", AdapterDto::detailed(controller));
-            output::render(&response, mode, globals.fields.as_deref(), globals.print0)?;
+            output::render(&response, mode, globals, ADAPTER_DETAIL_FIELDS)?;
         }
         AdapterCommand::Power { name, state } => {
             let controller = find_adapter(&controllers, name)?;
@@ -179,7 +233,7 @@ async fn adapter(
                         "discovered": discovered,
                     }),
                 );
-                output::render(&response, mode, globals.fields.as_deref(), globals.print0)?;
+                output::render(&response, mode, globals, SCAN_FIELDS)?;
             }
         }
     }
@@ -200,7 +254,7 @@ async fn device(
                 return Err(AppError::new(
                     ErrorCode::NotFound,
                     ExitCode::NotFound,
-                    format!("adapter {name:?} not found"),
+                    format!("adapter `{name}` not found"),
                     "bluetui adapter list --json",
                 )
                 .with_command("bluetui device list"));
@@ -221,7 +275,7 @@ async fn device(
                 }
             }
             let response = Response::new("bluetui device list", data);
-            output::render(&response, mode, globals.fields.as_deref(), globals.print0)?;
+            output::render(&response, mode, globals, DEVICE_FIELDS)?;
         }
         DeviceCommand::Get { address } => {
             let addr = parse_addr(address, "bluetui device get")?;
@@ -237,7 +291,7 @@ async fn device(
                             "bluetui device get",
                             DeviceDto::with_adapter(d, &controller.name),
                         );
-                        output::render(&response, mode, globals.fields.as_deref(), globals.print0)?;
+                        output::render(&response, mode, globals, DEVICE_FIELDS)?;
                         return Ok(ExitCode::Success.as_i32());
                     }
                 }
@@ -245,7 +299,7 @@ async fn device(
             return Err(AppError::new(
                 ErrorCode::NotFound,
                 ExitCode::NotFound,
-                format!("device {address} not found"),
+                format!("device `{address}` not found"),
                 "bluetui device list --json",
             )
             .with_command("bluetui device get"));
@@ -359,8 +413,8 @@ async fn device(
                 return Err(AppError::new(
                     ErrorCode::ConfirmationRequired,
                     ExitCode::Usage,
-                    format!("unpairing {address} is destructive"),
-                    "bluetui device unpair <addr> --yes",
+                    format!("unpairing `{address}` is destructive"),
+                    format!("bluetui device unpair {addr} --yes"),
                 )
                 .with_command("bluetui device unpair"));
             }
@@ -410,7 +464,11 @@ async fn device(
             let controllers = load_controllers().await?;
             resolve_device(&controllers, addr, "bluetui device favorite")?;
             if !globals.dry_run {
-                let mut favorites = read_favorite_devices_from_disk().unwrap_or_default();
+                let mut favorites = read_favorite_devices_from_disk().into_app(
+                    ErrorCode::OperationFailed,
+                    ExitCode::General,
+                    "bluetui device list --json",
+                )?;
                 if !favorites.contains(&addr) {
                     favorites.push(addr);
                     save_favorite_devices_to_disk(&favorites).into_app(
@@ -433,7 +491,11 @@ async fn device(
             let addr = parse_addr(address, "bluetui device unfavorite")?;
             // Unfavoriting is local-only, idempotent state; no BlueZ lookup needed.
             if !globals.dry_run {
-                let mut favorites = read_favorite_devices_from_disk().unwrap_or_default();
+                let mut favorites = read_favorite_devices_from_disk().into_app(
+                    ErrorCode::OperationFailed,
+                    ExitCode::General,
+                    "bluetui device list --json",
+                )?;
                 if let Some(pos) = favorites.iter().position(|a| *a == addr) {
                     favorites.swap_remove(pos);
                     save_favorite_devices_to_disk(&favorites).into_app(
@@ -475,7 +537,7 @@ fn parse_addr(address: &str, command: &str) -> Result<Address, AppError> {
         AppError::new(
             ErrorCode::InvalidArgument,
             ExitCode::Usage,
-            format!("invalid device address {address:?}; expected AA:BB:CC:DD:EE:FF"),
+            format!("invalid device address `{address}`; expected AA:BB:CC:DD:EE:FF"),
             "bluetui device list --json",
         )
         .with_command(command)
@@ -488,10 +550,9 @@ fn find_adapter<'a>(controllers: &'a [Controller], name: &str) -> Result<&'a Con
         AppError::new(
             ErrorCode::NotFound,
             ExitCode::NotFound,
-            format!("adapter {name:?} not found"),
+            format!("adapter `{name}` not found"),
             "bluetui adapter list --json",
         )
-        .with_command("bluetui adapter")
     })
 }
 
@@ -513,7 +574,7 @@ fn resolve_device<'a>(
             AppError::new(
                 ErrorCode::NotFound,
                 ExitCode::NotFound,
-                format!("device {addr} not found"),
+                format!("device `{addr}` not found"),
                 "bluetui device list --json",
             )
             .with_command(command)
@@ -549,24 +610,49 @@ fn emit_action(
     }
     object.insert("dry_run".to_owned(), json!(globals.dry_run));
     object.insert("applied".to_owned(), json!(!globals.dry_run));
+    // On a terminal a completed action is a confirmation, not data. In machine
+    // mode the envelope already says that it was applied.
+    if !mode.is_machine() && !globals.dry_run && globals.fields.is_none() {
+        let state = state.map_or("", |s| if s.is_on() { " on" } else { " off" });
+        Diagnostic::new(
+            Severity::Ok,
+            diagnostic::ACTION_APPLIED,
+            format!("{action}{state} applied to `{target}`"),
+            command,
+        )
+        .emit(mode, Severity::floor(globals));
+        return Ok(());
+    }
     let response = Response::new(command, Value::Object(object));
-    output::render(&response, mode, globals.fields.as_deref(), globals.print0)
+    output::render(&response, mode, globals, ACTION_FIELDS)
 }
 
 /// Emits a JSON Schema (Draft 2020-12) describing commands, output, and exit codes.
-fn schema(args: &SchemaArgs, mode: OutputMode, print0: bool) -> Result<i32, AppError> {
+fn schema(args: &SchemaArgs, mode: OutputMode, globals: &GlobalFlags) -> Result<i32, AppError> {
     let mut document = schema_document();
     if let Some(noun) = &args.noun {
         narrow_schema(&mut document, noun, args.verb.as_deref());
+        if document["x-commands"].as_array().is_none_or(Vec::is_empty) {
+            let wanted = args
+                .verb
+                .iter()
+                .fold(noun.clone(), |n, v| format!("{n} {v}"));
+            return Err(AppError::new(
+                ErrorCode::NotFound,
+                ExitCode::NotFound,
+                format!("no command matches `{wanted}`"),
+                "bluetui describe --json --fields commands",
+            ));
+        }
     }
-    output::emit_value(&document, mode, print0)?;
+    output::emit_value(&document, mode, globals)?;
     Ok(ExitCode::Success.as_i32())
 }
 
 /// Emits the machine-readable capability manifest.
 fn describe(globals: &GlobalFlags, mode: OutputMode) -> Result<i32, AppError> {
-    let response = Response::new("bluetui describe", describe_manifest());
-    output::render(&response, mode, globals.fields.as_deref(), globals.print0)?;
+    let response = Response::new("bluetui describe", describe_manifest(mode));
+    output::render(&response, mode, globals, DESCRIBE_FIELDS)?;
     Ok(ExitCode::Success.as_i32())
 }
 
@@ -586,7 +672,7 @@ fn exit_codes() -> Value {
 }
 
 fn commands_manifest() -> Value {
-    json!([
+    let mut commands = json!([
         { "name": "adapter list", "summary": "List all Bluetooth adapters.", "reads": true, "writes": false },
         { "name": "adapter get", "summary": "Show one adapter by name, including its devices.",
           "arguments": [{ "name": "name", "required": true }], "reads": true, "writes": false },
@@ -601,7 +687,7 @@ fn commands_manifest() -> Value {
         { "name": "adapter discoverable", "summary": "Enable or disable discoverability of an adapter.",
           "arguments": [{ "name": "name", "required": true }, { "name": "state", "required": true, "values": ["on", "off"] }], "reads": false, "writes": true },
         { "name": "adapter scan", "summary": "Scan for nearby devices for a bounded window, then report discoveries.",
-          "arguments": [{ "name": "name", "required": true }, { "name": "--duration", "required": false }], "reads": true, "writes": true },
+          "arguments": [{ "name": "name", "required": true }, { "name": "--duration", "required": false, "minimum": 1, "maximum": MAX_SCAN_SECONDS }], "reads": true, "writes": true },
         { "name": "device connect", "summary": "Connect to a paired device.",
           "arguments": [{ "name": "address", "required": true }], "reads": false, "writes": true },
         { "name": "device disconnect", "summary": "Disconnect a connected device.",
@@ -615,14 +701,20 @@ fn commands_manifest() -> Value {
         { "name": "device unpair", "summary": "Remove (unpair) a device. Requires --yes in non-TTY mode.",
           "arguments": [{ "name": "address", "required": true }], "reads": false, "writes": true, "destructive": true },
         { "name": "device rename", "summary": "Set a device's alias.",
-          "arguments": [{ "name": "address", "required": true }, { "name": "alias", "required": true }], "reads": false, "writes": true },
+          "arguments": [{ "name": "address", "required": true }, { "name": "alias", "required": true, "maxLength": MAX_ALIAS_BYTES }], "reads": false, "writes": true },
         { "name": "device favorite", "summary": "Mark a device as a favorite (local state).",
           "arguments": [{ "name": "address", "required": true }], "reads": false, "writes": true },
         { "name": "device unfavorite", "summary": "Remove a device's favorite mark (local state).",
           "arguments": [{ "name": "address", "required": true }], "reads": false, "writes": true },
         { "name": "schema", "summary": "Print the JSON Schema for commands and output.", "reads": true, "writes": false },
         { "name": "describe", "summary": "Print this capability manifest.", "reads": true, "writes": false }
-    ])
+    ]);
+    for command in commands.as_array_mut().into_iter().flatten() {
+        let writes = command["writes"] == true;
+        command["supports_json"] = json!(true);
+        command["supports_dry_run"] = json!(writes);
+    }
+    commands
 }
 
 fn global_flags() -> Value {
@@ -643,12 +735,32 @@ fn global_flags() -> Value {
     ])
 }
 
-fn describe_manifest() -> Value {
+/// How this invocation was classified, so an agent can check its own setup.
+fn environment(mode: OutputMode) -> Value {
+    let profile = if is_agent_env() {
+        "agent"
+    } else if is_ci_env() {
+        "ci"
+    } else if mode.is_machine() {
+        "pipe"
+    } else {
+        "human"
+    };
+    json!({
+        "profile": profile,
+        "format": mode.name(),
+        "color": mode == OutputMode::HumanColor,
+        "interactive": !mode.is_machine()
+    })
+}
+
+fn describe_manifest(mode: OutputMode) -> Value {
     json!({
         "tool": TOOL,
         "version": VERSION,
         "maintainer": MAINTAINER,
         "website": WEBSITE,
+        "environment": environment(mode),
         "commands": commands_manifest(),
         "global_flags": global_flags(),
         "output_formats": ["json", "jsonl", "yaml", "csv", "explore"],
@@ -698,7 +810,9 @@ fn schema_document() -> Value {
         },
         "x-commands": commands_manifest(),
         "x-global-flags": global_flags(),
-        "x-exit-codes": exit_codes()
+        "x-exit-codes": exit_codes(),
+        "x-error-codes": ErrorCode::ALL,
+        "x-diagnostic-codes": diagnostic::CODES
     })
 }
 
@@ -717,6 +831,44 @@ fn narrow_schema(document: &mut Value, noun: &str, verb: Option<&str>) {
                     name == wanted || name.starts_with(&format!("{noun} ")) && verb.is_none()
                 })
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn schema_and_field_lists_agree() {
+        let document = schema_document();
+        for (definition, fields) in [
+            ("device", DEVICE_FIELDS),
+            ("adapter", ADAPTER_DETAIL_FIELDS),
+        ] {
+            let properties = document["$defs"][definition]["properties"]
+                .as_object()
+                .expect("properties must be an object");
+            let mut documented: Vec<&str> = properties.keys().map(String::as_str).collect();
+            let mut listed = fields.to_vec();
+            documented.sort_unstable();
+            listed.sort_unstable();
+            assert_eq!(documented, listed, "{definition}");
+        }
+    }
+
+    #[test]
+    fn describe_produces_exactly_its_listed_fields() {
+        let manifest = describe_manifest(OutputMode::Json);
+        let mut produced: Vec<&str> = manifest
+            .as_object()
+            .expect("the manifest must be an object")
+            .keys()
+            .map(String::as_str)
+            .collect();
+        let mut listed = DESCRIBE_FIELDS.to_vec();
+        produced.sort_unstable();
+        listed.sort_unstable();
+        assert_eq!(produced, listed);
     }
 }
 
