@@ -35,6 +35,9 @@ edition.workspace = true
 description = "TUI for managing bluetooth on Linux"
 readme = "Readme.md"
 repository = "https://github.com/pythops/bluetui"
+homepage = "https://github.com/UnbreakableMJ/bluetui"
+# The name on crates.io belongs to upstream.
+publish = false
 
 [dependencies]
 bluetui-core = { path = "crates/bluetui-core" }
@@ -60,6 +63,11 @@ jiff = "0.2"
 insta = "1"
 rstest = "0.26"
 
+# Flags that are set, and those left out on purpose (Standard §3.2):
+# - `strip`, `codegen-units = 1`, `lto = "fat"`: a smaller binary.
+# - `opt-level = 3`: Cargo's own default for a release, written out.
+# - No `target-cpu`: the binaries have to run on other machines.
+# - No profile-guided optimization: the program mostly waits for BlueZ.
 [profile.release]
 strip = true
 codegen-units = 1

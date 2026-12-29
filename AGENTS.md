@@ -23,7 +23,12 @@ open an issue or pull request there, or otherwise offer changes to it.
 
 ## Build / test / lint
 
+`./tools/check.sh` runs every check and is the gate before each commit. GitHub Actions
+is turned off for this repository, so nothing else catches a mistake. `cargo test`
+alone skips `bluetui-core`.
+
 ```sh
+./tools/check.sh
 cargo build --release                                              # release binary
 cargo test                                                         # unit + snapshot + CLI tests
 cargo clippy --workspace --all-targets --all-features -- -D warnings
@@ -52,6 +57,26 @@ Requires BlueZ + D-Bus + `pkg-config` on the host (`libdbus` is vendored).
   checked against it before any side effect.
 - `bluetui schema` is valid JSON Schema Draft 2020-12; `bluetui describe`
   is the capability manifest. Both are pure (no BlueZ) and safe to invoke.
+
+## Assurance and requirements
+
+Category C (Standard §19); the reasons and exceptions are in `Readme.md` under
+"Compliance". Identifiers are permanent: withdraw a requirement, never reuse its
+number. All are `mandatory`. "Verified" means by the named test; "implemented"
+means the evidence is still missing.
+
+| ID | Requirement | Why | Source | Method and evidence | Status |
+|----|-------------|-----|--------|---------------------|--------|
+| BLU-SRS-001 | bluetui shall accept a pairing only after the user answers that request | A wrong pairing gives a stranger's device access | Need | Test: `agent::tests` | verified |
+| BLU-SRS-002 | bluetui shall unpair a device only after a confirmation or `--yes` | Unpairing cannot be undone | Need | Demonstration with a real device | implemented |
+| BLU-SRS-003 | A write command with `--dry-run` shall change nothing | Users and agents need a safe rehearsal | CLI Standard | Inspection: `commands.rs` | implemented |
+| BLU-SRS-004 | stdout shall carry only data | Scripts parse it | CLI Standard | Test: `tests/cli.rs` | verified |
+| BLU-SRS-005 | Every failure in a machine mode shall print one JSON error with a documented exit code | Agents act on it | CLI Standard | Test: `tests/cli.rs` | verified |
+| BLU-SRS-006 | Text from devices shall not send control characters to the terminal | A device name is chosen by a stranger | §3.3 | Test: `diagnostic::tests`, `format::tests` | verified |
+| BLU-SRS-007 | Accessible mode shall be off unless a §18.1 source turns it on | The default must not change unasked | §18.1 | Test: `tests/cli.rs` | verified |
+| BLU-SRS-008 | Accessible mode shall only append lines | Screen readers repeat whatever is redrawn | §18.2.3 | Demonstration in a pseudo-terminal, 2026-12-29 | verified |
+| BLU-SRS-009 | Every key binding shall be changeable | Fixed keys collide with assistive tools | §10 | Test: `keys::tests` | verified |
+| BLU-SRS-010 | Every theme shall give text at least 4.5:1 contrast | Low vision | §11 | Test: `theme::tests` | verified |
 
 ## Invariants
 
@@ -97,7 +122,7 @@ Needs BlueZ, D-Bus, and `pkg-config` on the host (`libdbus` is vendored via the 
 - Format: `cargo fmt --all`
 - Nix build: `nix build`
 
-Clippy runs with `pedantic` on plus a curated allow/deny list in `Cargo.toml` (`[lints.clippy]`); `trivially_copy_pass_by_ref` is denied. Match that posture rather than adding ad-hoc `#[allow]`s. `.pre-commit-config.yaml` and `.github/workflows/ci.yaml` both run fmt + clippy + test (fail-fast / on push+PR to `master`) — run all three before pushing.
+Clippy runs with `pedantic` on plus a curated allow/deny list in `Cargo.toml` (`[lints.clippy]`); `trivially_copy_pass_by_ref` is denied. Match that posture rather than adding ad-hoc `#[allow]`s. `.pre-commit-config.yaml` and `.github/workflows/ci.yaml` both call `./tools/check.sh`.
 
 ## Snapshot tests (insta)
 

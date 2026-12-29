@@ -7,7 +7,7 @@
 # source archive (replace the SKIP placeholder).
 
 pkgname=bluetui
-pkgver=0.8.1
+pkgver=0.8.3
 pkgrel=1
 pkgdesc="Dual-mode CLI + TUI for managing bluetooth on Linux"
 arch=('x86_64' 'aarch64')

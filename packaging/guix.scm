@@ -17,7 +17,7 @@
 (define-public bluetui
   (package
     (name "bluetui")
-    (version "0.8.1")
+    (version "0.8.3")
     (source
      (origin
        (method git-fetch)

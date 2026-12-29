@@ -242,6 +242,39 @@ The Steelbore Standard. No warranty, no SLAs; contributions are welcome but
 accepted at the maintainer's discretion, and forking is encouraged. See
 [`NOTICE.md`](NOTICE.md) and [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
+Only the latest version gets fixes: there is no support window and there are no
+backports. Report security problems as described in [`SECURITY.md`](SECURITY.md).
+
+### Why it exists
+
+People who work in a Linux terminal need to pair, connect and manage Bluetooth
+devices without a desktop settings program. Some use a screen reader, and some
+write scripts or let an AI agent do the work, so the same operations have to be
+available as a full-screen interface, line by line, and as single commands with
+JSON output.
+
+It runs on Linux with BlueZ, as an ordinary user. It must never accept a pairing
+or remove a device that the user did not agree to.
+
+### Compliance
+
+Conforms to The Steelbore Standard v2.26 — Category C, tailored (table below).
+
+A failure is visible and can be repaired by running the tool again or pairing
+again, which makes it Category C. The requirements are in [`AGENTS.md`](AGENTS.md).
+
+| Clause | Status | Why | Date |
+|--------|--------|-----|------|
+| CLI Standard, rule 8 (MCP server) | tailored | Left out on purpose; agents use the commands and `bluetui schema` | 2026-12-29 |
+| §4.1 | tailored | GPL-3.0-only, because upstream is | 2026-12-29 |
+| §5.5, §24.3, §25 | tailored | This fork has made no release. Checksums, a dependency list (SBOM) and clean-machine package builds are due before the first one | 2026-12-29 |
+| §3.2.2, §21 | tailored | Beacon is paused and is not part of the checks | 2026-12-29 |
+| §12, §13 | not-applicable | The terminal chooses the font, and there is no graphical program | 2026-12-29 |
+| §18.4 | tailored | The line-by-line mode has not been checked by ear yet | 2026-12-29 |
+| §21.3 | tailored | Requirements name their tests by hand; no tool checks it | 2026-12-29 |
+| §22 | tailored | No size or speed limits are set; the program mostly waits for BlueZ | 2026-12-29 |
+| §23 | tailored | `bluetui schema` and the manual describe the interface; there is no separate document | 2026-12-29 |
+
 ## Maintainer
 
 Mohamed Hammad — `Mohamed.Hammad [at] SpacecraftSoftware.org`

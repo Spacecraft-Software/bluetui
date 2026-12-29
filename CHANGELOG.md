@@ -29,6 +29,7 @@ Based on upstream v0.8.3.
   with a line-by-line one, prints one field per line, and uses a high-contrast
   theme.
 - Every key can be changed in the `[keys]` section of the configuration file.
+- `SECURITY.md`, and `./tools/check.sh`, which runs every check with one command.
 
 ### Changed
 
@@ -54,6 +55,8 @@ Based on upstream v0.8.3.
 - `NO_COLOR`, `TERM=dumb` and `GTK_MODULES` with `gail:atk` turn accessible mode
   on. `--no-accessible` or `SPACECRAFT_A11Y=0` keeps the full-screen interface.
 - A configuration that gives one key two meanings in the same place is an error.
+
+- Dependencies updated for two soundness advisories (`tokio`, `rustix`).
 
 ### Removed
 

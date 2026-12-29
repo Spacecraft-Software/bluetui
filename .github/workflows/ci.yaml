@@ -9,10 +9,10 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - master
+      - spacecraft
   pull_request:
     branches:
-      - master
+      - spacecraft
 
 # ensure that the workflow is only triggered once per PR,
 # subsequent pushes to the PR will cancel and restart the workflow.
@@ -22,38 +22,21 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  lint-and-formatting:
+  # The same command as on a developer's machine. The toolchain is the one in
+  # rust-toolchain.toml.
+  check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
 
-      - uses: dtolnay/rust-toolchain@stable
-
       - uses: Swatinem/rust-cache@v2
 
-      - run: cargo fmt --all -- --check
-
-      - run: cargo clippy --workspace --all-features -- -D warnings
-
-  test:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: Swatinem/rust-cache@v2
-
-      - run: cargo test
-
-  reuse:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
+      - uses: taiki-e/install-action@v2
         with:
-          persist-credentials: false
+          tool: cargo-audit,cargo-deny
 
-      - name: REUSE compliance check
-        uses: fsfe/reuse-action@v5
+      - run: sudo apt-get update && sudo apt-get install -y texinfo && pipx install reuse
+
+      - run: ./tools/check.sh

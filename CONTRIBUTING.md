@@ -14,13 +14,14 @@ maintainer's discretion.
 
 ## Quality gates
 
-Every change must pass the same gates CI enforces:
+Every change must pass every check. One command runs them all:
 
 ```sh
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets --all-features -- -D warnings
-cargo test
+./tools/check.sh
 ```
+
+It needs `cargo-audit`, `cargo-deny`, `reuse` and `makeinfo`, and lists each check
+in [`tools/check.sh`](tools/check.sh).
 
 Pedantic clippy is enabled (see `Cargo.toml`); do not silence lints with ad-hoc
 `#[allow]` — use `#[expect(..., reason = "...")]` where a deviation is justified.
@@ -54,5 +55,4 @@ files, consistent with the existing per-file SPDX headers.
 
 ## Security
 
-Report security issues privately to
-`Mohamed.Hammad [at] SpacecraftSoftware.org` rather than opening a public issue.
+See [`SECURITY.md`](SECURITY.md). Do not open a public issue.
