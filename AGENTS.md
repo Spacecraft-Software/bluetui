@@ -68,7 +68,7 @@ means the evidence is still missing.
 | ID | Requirement | Why | Source | Method and evidence | Status |
 |----|-------------|-----|--------|---------------------|--------|
 | BLU-SRS-001 | bluetui shall accept a pairing only after the user answers that request | A wrong pairing gives a stranger's device access | Need | Test: `agent::tests` | verified |
-| BLU-SRS-002 | bluetui shall unpair a device only after a confirmation or `--yes` | Unpairing cannot be undone | Need | Demonstration with a real device | implemented |
+| BLU-SRS-002 | bluetui shall unpair a device only after a confirmation or `--yes` | Unpairing cannot be undone | Need | Demonstration with a real device by the maintainer, 2026-12-30 | verified |
 | BLU-SRS-003 | A write command with `--dry-run` shall change nothing | Users and agents need a safe rehearsal | CLI Standard | Inspection: `commands.rs` | implemented |
 | BLU-SRS-004 | stdout shall carry only data | Scripts parse it | CLI Standard | Test: `tests/cli.rs` | verified |
 | BLU-SRS-005 | Every failure in a machine mode shall print one JSON error with a documented exit code | Agents act on it | CLI Standard | Test: `tests/cli.rs` | verified |
