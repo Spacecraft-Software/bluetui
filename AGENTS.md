@@ -15,7 +15,7 @@ a skill) — it records only what is specific to *this* repository.
 
 ## Fork and upstream
 
-`origin` is `UnbreakableMJ/bluetui`; `upstream` is `pythops/bluetui`. On the
+`origin` is `Spacecraft-Software/bluetui`; `upstream` is `pythops/bluetui`. On the
 fork, `master` mirrors upstream and our work lives on `spacecraft`; never commit
 our work to `master`. Upstream is merged into `spacecraft`, not rebased onto.
 

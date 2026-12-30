@@ -10,7 +10,7 @@ may take longer.
 
 ## What is covered
 
-- This fork, <https://github.com/UnbreakableMJ/bluetui>: the terminal interface,
+- This fork, <https://github.com/Spacecraft-Software/bluetui>: the terminal interface,
   the command line, and `bluetui-core`.
 - Pairing matters most: anything that accepts a pairing, or shows or sends a code,
   without the user's decision.

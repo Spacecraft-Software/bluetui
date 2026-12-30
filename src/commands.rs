@@ -875,7 +875,7 @@ fn describe_manifest(mode: OutputMode) -> Value {
 fn schema_document() -> Value {
     json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "$id": "https://github.com/UnbreakableMJ/bluetui/schema/v1",
+        "$id": "https://github.com/Spacecraft-Software/bluetui/schema/v1",
         "title": "bluetui",
         "description": "Dual-mode CLI and TUI for managing Bluetooth on Linux.",
         "type": "object",

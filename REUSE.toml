@@ -2,7 +2,7 @@ version = 1
 
 SPDX-PackageName = "bluetui"
 SPDX-PackageSupplier = "Mohamed Hammad <Mohamed.Hammad@SpacecraftSoftware.org>"
-SPDX-PackageDownloadLocation = "https://github.com/UnbreakableMJ/bluetui"
+SPDX-PackageDownloadLocation = "https://github.com/Spacecraft-Software/bluetui"
 
 # Lock files and other generated manifests cannot carry inline headers.
 [[annotations]]

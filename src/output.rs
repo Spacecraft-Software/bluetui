@@ -24,7 +24,7 @@ use crate::format;
 pub(crate) const TOOL: &str = env!("CARGO_PKG_NAME");
 pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub(crate) const MAINTAINER: &str = "Mohamed Hammad <Mohamed.Hammad@SpacecraftSoftware.org>";
-pub(crate) const WEBSITE: &str = "https://github.com/UnbreakableMJ/bluetui";
+pub(crate) const WEBSITE: &str = "https://github.com/Spacecraft-Software/bluetui";
 
 /// The resolved output personality for one invocation.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
