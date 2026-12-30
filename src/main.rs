@@ -220,7 +220,19 @@ async fn run_tui(
 
     let mut config = config?;
     config.ascii |= globals.ascii;
-    if args.interactive || globals.one_field_per_line {
+    let mut line_by_line = args.interactive || globals.one_field_per_line;
+    if !line_by_line && output::is_dumb_term() {
+        Diagnostic::new(
+            Severity::Warn,
+            diagnostic::TUI_FALLBACK,
+            "this terminal cannot show the full-screen interface (`TERM` is `dumb` or not \
+             set); using the interactive command line",
+            "bluetui",
+        )
+        .emit(mode, Severity::floor(globals));
+        line_by_line = true;
+    }
+    if line_by_line {
         return linear::run(Arc::new(config), theme, mode, Severity::floor(globals)).await;
     }
     let theme = config.theme.customize(theme);

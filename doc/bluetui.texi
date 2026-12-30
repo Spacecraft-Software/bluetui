@@ -135,6 +135,9 @@ Print the version and attribution.
 bluetui --interactive
 @end example
 
+It also starts by itself when @env{TERM} is @code{dumb} or not set, because such a
+terminal cannot show the full-screen interface.
+
 Type a command and press Enter.  @code{help} lists the commands.  Lists give every
 device a number, which stays the same until you quit:
 

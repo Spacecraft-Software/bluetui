@@ -211,8 +211,10 @@ pub fn is_ci_env() -> bool {
     std::env::var("CI").is_ok_and(|v| !v.is_empty() && v != "0" && v != "false")
 }
 
-fn is_dumb_term() -> bool {
-    std::env::var("TERM").as_deref() == Ok("dumb")
+/// Returns `true` when `TERM` is `dumb`, empty or not set: no control codes then.
+#[must_use]
+pub fn is_dumb_term() -> bool {
+    std::env::var_os("TERM").is_none_or(|term| term.is_empty() || term == "dumb")
 }
 
 /// Identifies a known invoking agent for telemetry only; this never changes the

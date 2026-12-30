@@ -92,6 +92,7 @@ means the evidence is still missing.
 | BLU-SRS-009 | Every key binding shall be changeable | Fixed keys collide with assistive tools | §10 | Test: `keys::tests` | verified |
 | BLU-SRS-010 | Every theme shall give text at least 4.5:1 contrast | Low vision | §11 | Test: `theme::tests` | verified |
 | BLU-SRS-011 | Every action of the full-screen interface shall also exist in the interactive command line and as a command | People and scripts need the same features | Need | Test: `linear::tests` | verified |
+| BLU-SRS-012 | The full-screen interface shall restore the terminal when it ends, also when a signal ends it | Otherwise the shell is unusable | Need | Test: `tests/terminal.rs`; a crash by inspection of `tui.rs` | verified |
 
 ## Invariants
 
@@ -164,7 +165,7 @@ The main loop (`main.rs`): `tui.draw(&app)` → `tui.events.next()` → dispatch
 
 **Pairing-agent bridge (`agent.rs` + `requests/`).** `AuthAgent` holds `async_channel` sender/receiver pairs, one per interaction type (confirmation, pin, passkey, display-pin, display-passkey) plus a cancel channel, and is registered as a BlueZ `Agent` on the `Session` at startup. When BlueZ invokes a callback (e.g. `request_confirmation`), the callback sends a `Request*` `Event` to the UI (so the modal renders) and then `select!`s on the matching receiver for the user's answer or a cancel. The UI side (`requests/<kind>.rs`) is a self-contained widget with `new` / `render` / `submit` / `cancel`; `submit`/`cancel` send the answer back over the `AuthAgent` channel, unblocking the callback. `Requests` (`requests.rs`) holds an `Option<…>` per modal — at most one is `Some` at a time.
 
-**Persistence & startup.** `favorite.rs` stores favorited device addresses one-per-line in `$XDG_DATA_HOME/bluetui/favorites.txt` (read at startup, written on quit). `config.rs` parses `$XDG_CONFIG_HOME/bluetui/config.toml` (or `-c <path>`) via serde + custom deserializers for `Width` (`"auto"` | u16), `layout` (ratatui `Flex` variant names), and the `[theme]` section. `Config::new` and `rfkill::check` return a structured `error::AppError` (not `exit(1)`); the resolved output mode decides whether a startup failure renders as human prose or JSON-on-stderr. `tui.rs` handles terminal raw-mode/alt-screen setup and teardown plus a panic hook that restores the terminal.
+**Persistence & startup.** `favorite.rs` stores favorited device addresses one-per-line in `$XDG_DATA_HOME/bluetui/favorites.txt` (read at startup, written on quit). `config.rs` parses `$XDG_CONFIG_HOME/bluetui/config.toml` (or `-c <path>`) via serde + custom deserializers for `Width` (`"auto"` | u16), `layout` (ratatui `Flex` variant names), and the `[theme]` section. `Config::new` and `rfkill::check` return a structured `error::AppError` (not `exit(1)`); the resolved output mode decides whether a startup failure renders as human prose or JSON-on-stderr. `tui.rs` handles terminal raw-mode/alt-screen setup and teardown, plus a panic hook and a signal thread that restore the terminal. Whatever `init` turns on, `reset` must turn off. Do not call `Terminal::clear`: it asks the terminal for the cursor position.
 
 ## Dual-mode CLI, theme & compliance (Spacecraft Software)
 

@@ -8,6 +8,22 @@ SPDX-License-Identifier: CC-BY-SA-4.0
 Changes in the Spacecraft Software fork of `bluetui`. Upstream's own release
 notes are in `Release.md`.
 
+## Unreleased
+
+### Changed
+
+- When `TERM` is `dumb`, empty or not set, `bluetui` starts the interactive command
+  line, with a warning, and sends no control codes or colors. Without `TERM`, or
+  with accessible mode turned off, it used to start the full-screen interface.
+
+### Fixed
+
+- Ending the full-screen interface from outside (`SIGTERM`, `SIGHUP` or `SIGINT`)
+  restores the terminal. It used to stay full-screen, with the mouse captured, the
+  cursor hidden and typing invisible.
+- The full-screen interface starts in a terminal that does not report its cursor
+  position, instead of failing after two seconds.
+
 ## 0.9.0 — 2026-12-29
 
 Based on upstream v0.8.3.
