@@ -13,51 +13,31 @@ A Linux based OS with [bluez](https://www.bluez.org/) installed.
 
 ## 🚀 Installation
 
-### 📥 Binary release
+This fork is published as source code, with a package definition for three
+systems. Get [`packaging/`](packaging/) from this repository, then:
 
-You can download the pre-built binaries from the release page [release page](https://github.com/pythops/bluetui/releases)
+| System | Command |
+|--------|---------|
+| Arch Linux | `makepkg -si`, in `packaging/` |
+| GNU Guix | `guix package -f packaging/guix.scm` |
+| Nix | `nix profile install github:UnbreakableMJ/bluetui/spacecraft` |
 
-### 📦 crates.io
+Every release comes with checksums (`SHA256SUMS`) and a list of the software in it
+(an SBOM, `bluetui-<version>.cdx.json`).
 
-You can install `bluetui` from [crates.io](https://crates.io/crates/bluetui)
-
-```shell
-cargo install bluetui
-```
-
-### 🐧 Arch Linux
-
-You can install `bluetui` from the [extra repository](https://archlinux.org/packages/extra/x86_64/bluetui/):
+To build it yourself, with `pkg-config` installed:
 
 ```shell
-pacman -S bluetui
-```
-
-### 🐧 Gentoo
-
-```sh
-emerge net-wireless/bluetui
-```
-
-### 🧰 X-CMD
-
-If you are a user of [x-cmd](https://x-cmd.com), you can run:
-
-```shell
-x install bluetui
-```
-
-### ⚒️ Build from source
-
-Run the following command:
-
-```shell
-git clone https://github.com/pythops/bluetui
+git clone --branch spacecraft https://github.com/UnbreakableMJ/bluetui
 cd bluetui
 cargo build --release
 ```
 
 This will produce an executable file at `target/release/bluetui` that you can copy to a directory in your `$PATH`.
+
+The `bluetui` packages on crates.io, in the Arch and Gentoo repositories and in
+x-cmd are [upstream's](https://github.com/pythops/bluetui), without the changes of
+this fork.
 
 ## 🪄 Usage
 
@@ -286,10 +266,10 @@ again, which makes it Category C. The requirements are in [`AGENTS.md`](AGENTS.m
 |--------|--------|-----|------|
 | CLI Standard, rule 8 (MCP server) | tailored | Left out on purpose; agents use the commands and `bluetui schema` | 2026-12-29 |
 | §4.1 | tailored | GPL-3.0-only, because upstream is | 2026-12-29 |
-| §5.5, §24.3, §25 | tailored | This fork has made no release. Checksums, a dependency list (SBOM) and clean-machine package builds are due before the first one | 2026-12-29 |
+| §25.1 | tailored | One baseline per release, at the release; the manifest is `packaging/MANIFEST.md` | 2026-12-29 |
 | §3.2.2, §21 | tailored | Beacon is paused and is not part of the checks | 2026-12-29 |
 | §12, §13 | not-applicable | The terminal chooses the font, and there is no graphical program | 2026-12-29 |
-| §18.4 | tailored | The line-by-line mode has not been checked by ear yet | 2026-12-29 |
+| §18.4 | tailored | Postponed by the maintainer: nobody has listened to the line-by-line mode with a screen reader yet. Due when a listener is available | 2026-12-29 |
 | §21.3 | tailored | Requirements name their tests by hand; no tool checks it | 2026-12-29 |
 | §22 | tailored | No size or speed limits are set; the program mostly waits for BlueZ | 2026-12-29 |
 | §23 | tailored | `bluetui schema` and the manual describe the interface; there is no separate document | 2026-12-29 |

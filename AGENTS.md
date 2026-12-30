@@ -38,6 +38,19 @@ cargo fmt --all -- --check
 
 Requires BlueZ + D-Bus + `pkg-config` on the host (`libdbus` is vendored).
 
+## Making a release
+
+1. Set the version in both `Cargo.toml` files, `doc/bluetui.texi` and `packaging/`;
+   `./tools/check.sh` compares them. Date the heading in `CHANGELOG.md`, in UTC.
+2. Commit, then run `./tools/release.py` (needs `cargo-cyclonedx`). It writes
+   `dist/` and puts the checksum of the archive in the three package files.
+   `packaging/` is not in the archive, so committing them does not change it.
+3. Build, install, run and remove each package in a clean environment, one at a
+   time: the final link is slow, and each build needs about 2 GB.
+4. Update `packaging/MANIFEST.md` and commit.
+5. With the maintainer's approval, push the signed tag `spacecraft-v<version>` and
+   publish `dist/` and the manifest. The prefix keeps our tags apart from upstream's.
+
 ## CLI contract (don't break these)
 
 - **stdout is data only; stderr is everything else.** Never print logs/banners to stdout.

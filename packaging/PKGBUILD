@@ -3,59 +3,44 @@
 # Maintainer: Mohamed Hammad <Mohamed.Hammad@SpacecraftSoftware.org>
 
 # Arch Linux package definition (The Steelbore Standard §5.5).
-# Before pushing a release tag, set `sha256sums` to the checksum of the tagged
-# source archive (replace the SKIP placeholder).
+# `tools/release.py` sets sha256sums. pacman's own hook registers the manual with
+# the Info directory.
 
 pkgname=bluetui
-pkgver=0.8.3
+pkgver=0.9.0
 pkgrel=1
-pkgdesc="Dual-mode CLI + TUI for managing bluetooth on Linux"
+pkgdesc="Manage Bluetooth on Linux from a full-screen interface, a command line or scripts"
 arch=('x86_64' 'aarch64')
 url="https://github.com/UnbreakableMJ/bluetui"
 license=('GPL-3.0-only')
-depends=('dbus' 'bluez')
-makedepends=('cargo' 'pkgconf')
-source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-# TODO(release): replace SKIP with `sha256sum` of the tagged archive.
-sha256sums=('SKIP')
-
-prepare() {
-    cd "$pkgname-$pkgver"
-    export RUSTUP_TOOLCHAIN=stable
-    cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
-}
+depends=('bluez' 'gcc-libs' 'glibc')
+makedepends=('cargo' 'pkgconf' 'texinfo')
+# makepkg would compile the bundled C library for GCC's link-time optimization,
+# which Rust's linker cannot read. Cargo.toml turns on Rust's own.
+options=('!lto')
+source=("$url/releases/download/spacecraft-v$pkgver/$pkgname-$pkgver.tar.gz")
+sha256sums=('dbea9e9eff2fe4926b8ec25907ec80499262dae8c75575cab8e3cbb179841125')
 
 build() {
     cd "$pkgname-$pkgver"
     export RUSTUP_TOOLCHAIN=stable
     export CARGO_TARGET_DIR=target
     cargo build --frozen --release
+    makeinfo --no-split --output=bluetui.info doc/bluetui.texi
 }
 
 check() {
     cd "$pkgname-$pkgver"
     export RUSTUP_TOOLCHAIN=stable
-    cargo test --frozen
+    export CARGO_TARGET_DIR=target
+    # A release build would turn off the overflow checks that the tests need.
+    export CARGO_PROFILE_DEV_DEBUG=0 # needs far less disk space
+    cargo test --frozen --workspace
 }
 
 package() {
     cd "$pkgname-$pkgver"
-    install -Dm0755 "target/release/$pkgname" "$pkgdir/usr/bin/$pkgname"
-    install -Dm0644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
-    # Install the Texinfo manual and register it with the Info directory.
-    if [ -f "doc/$pkgname.info" ]; then
-        install -Dm0644 "doc/$pkgname.info" "$pkgdir/usr/share/info/$pkgname.info"
-    fi
-}
-
-post_install() {
-    install-info "/usr/share/info/$pkgname.info" /usr/share/info/dir 2>/dev/null || true
-}
-
-post_upgrade() {
-    post_install "$@"
-}
-
-pre_remove() {
-    install-info --delete "/usr/share/info/$pkgname.info" /usr/share/info/dir 2>/dev/null || true
+    install -Dm0755 target/release/bluetui -t "$pkgdir/usr/bin"
+    install -Dm0644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
+    install -Dm0644 bluetui.info -t "$pkgdir/usr/share/info"
 }

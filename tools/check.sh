@@ -62,6 +62,8 @@ versions() {
     grep -qF "@set VERSION $version" doc/bluetui.texi || { echo "doc/bluetui.texi"; status=1; }
     grep -qF "(version \"$version\")" packaging/guix.scm || { echo "packaging/guix.scm"; status=1; }
     grep -qx "pkgver=$version" packaging/PKGBUILD || { echo "packaging/PKGBUILD"; status=1; }
+    grep -qF "version = \"$version\";" packaging/default.nix || { echo "packaging/default.nix"; status=1; }
+    grep -qx "version = \"$version\"" crates/bluetui-core/Cargo.toml || { echo "bluetui-core"; status=1; }
     [ "$status" -eq 0 ] || echo "the files above do not have version $version"
     return "$status"
 }

@@ -8,7 +8,7 @@ SPDX-License-Identifier: CC-BY-SA-4.0
 Changes in the Spacecraft Software fork of `bluetui`. Upstream's own release
 notes are in `Release.md`.
 
-## Unreleased
+## 0.9.0 — 2026-12-29
 
 Based on upstream v0.8.3.
 
@@ -33,6 +33,8 @@ Based on upstream v0.8.3.
   with a line-by-line one, prints one field per line, and uses a high-contrast
   theme.
 - Every key can be changed in the `[keys]` section of the configuration file.
+- Packages for Arch Linux, GNU Guix and Nix that build without a network, with
+  checksums and a list of the software in the release (SBOM).
 - `SECURITY.md`, and `./tools/check.sh`, which runs every check with one command.
 
 ### Changed
@@ -63,7 +65,8 @@ Based on upstream v0.8.3.
   on. `--no-accessible` or `SPACECRAFT_A11Y=0` keeps the full-screen interface.
 - A configuration that gives one key two meanings in the same place is an error.
 
-- Dependencies updated for two soundness advisories (`tokio`, `rustix`).
+- Dependencies updated for two soundness advisories (`tokio`, `rustix`) and, in the
+  unreleased Beacon, two security advisories (`zbus`, `zvariant`).
 
 ### Removed
 
