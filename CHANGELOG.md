@@ -12,6 +12,8 @@ notes are in `Release.md`.
 
 ### Changed
 
+- The repository moved to <https://github.com/Spacecraft-Software/bluetui>. The old
+  address forwards to it.
 - When `TERM` is `dumb`, empty or not set, `bluetui` starts the interactive command
   line, with a warning, and sends no control codes or colors. Without `TERM`, or
   with accessible mode turned off, it used to start the full-screen interface.

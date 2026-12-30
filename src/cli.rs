@@ -24,7 +24,7 @@ macro_rules! examples {
             "Examples:\n",
             $("  ", $example, "\n",)+
             "\nMaintained by Mohamed Hammad <Mohamed.Hammad@SpacecraftSoftware.org>",
-            "\nhttps://github.com/UnbreakableMJ/bluetui"
+            "\nhttps://github.com/Spacecraft-Software/bluetui"
         )
     };
 }
@@ -63,7 +63,7 @@ pub(crate) fn parse_pin(text: &str) -> Result<String, String> {
 const VERSION_LONG: &str = concat!(
     env!("CARGO_PKG_VERSION"),
     "\nMaintained by Mohamed Hammad <Mohamed.Hammad@SpacecraftSoftware.org>",
-    "\nhttps://github.com/UnbreakableMJ/bluetui"
+    "\nhttps://github.com/Spacecraft-Software/bluetui"
 );
 
 /// Top-level parsed arguments.

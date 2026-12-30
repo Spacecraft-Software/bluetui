@@ -20,7 +20,7 @@ systems. Get [`packaging/`](packaging/) from this repository, then:
 |--------|---------|
 | Arch Linux | `makepkg -si`, in `packaging/` |
 | GNU Guix | `guix package -f packaging/guix.scm` |
-| Nix | `nix profile install github:UnbreakableMJ/bluetui/spacecraft` |
+| Nix | `nix profile install github:Spacecraft-Software/bluetui/spacecraft` |
 
 Every release comes with checksums (`SHA256SUMS`) and a list of the software in it
 (an SBOM, `bluetui-<version>.cdx.json`).
@@ -28,7 +28,7 @@ Every release comes with checksums (`SHA256SUMS`) and a list of the software in 
 To build it yourself, with `pkg-config` installed:
 
 ```shell
-git clone --branch spacecraft https://github.com/UnbreakableMJ/bluetui
+git clone --branch spacecraft https://github.com/Spacecraft-Software/bluetui
 cd bluetui
 cargo build --release
 ```
@@ -277,7 +277,7 @@ again, which makes it Category C. The requirements are in [`AGENTS.md`](AGENTS.m
 ## Maintainer
 
 Mohamed Hammad — `Mohamed.Hammad [at] SpacecraftSoftware.org`
-· <https://github.com/UnbreakableMJ/bluetui>
+· <https://github.com/Spacecraft-Software/bluetui>
 
 This is a fork of [pythops/bluetui](https://github.com/pythops/bluetui) by
 Badr Badri; see [`CREDITS.md`](CREDITS.md).

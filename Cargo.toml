@@ -35,7 +35,7 @@ edition.workspace = true
 description = "Manage Bluetooth on Linux from a full-screen interface, a command line or scripts"
 readme = "Readme.md"
 repository = "https://github.com/pythops/bluetui"
-homepage = "https://github.com/UnbreakableMJ/bluetui"
+homepage = "https://github.com/Spacecraft-Software/bluetui"
 # The name on crates.io belongs to upstream.
 publish = false
 

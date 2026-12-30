@@ -17,7 +17,7 @@ rustPlatform.buildRustPackage rec {
   version = "0.9.0";
 
   src = fetchurl {
-    url = "https://github.com/UnbreakableMJ/bluetui/releases/download/spacecraft-v${version}/bluetui-${version}.tar.gz";
+    url = "https://github.com/Spacecraft-Software/bluetui/releases/download/spacecraft-v${version}/bluetui-${version}.tar.gz";
     sha256 = "dbea9e9eff2fe4926b8ec25907ec80499262dae8c75575cab8e3cbb179841125";
   };
   # The archive contains every dependency.
@@ -37,7 +37,7 @@ rustPlatform.buildRustPackage rec {
 
   meta = {
     description = "Manage Bluetooth on Linux from a full-screen interface, a command line or scripts";
-    homepage = "https://github.com/UnbreakableMJ/bluetui";
+    homepage = "https://github.com/Spacecraft-Software/bluetui";
     license = lib.licenses.gpl3Only;
     platforms = lib.platforms.linux;
     mainProgram = "bluetui";

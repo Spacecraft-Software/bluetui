@@ -21,7 +21,7 @@
     (source
      (origin
        (method url-fetch)
-       (uri (string-append "https://github.com/UnbreakableMJ/bluetui"
+       (uri (string-append "https://github.com/Spacecraft-Software/bluetui"
                            "/releases/download/spacecraft-v" version
                            "/bluetui-" version ".tar.gz"))
        (sha256
@@ -48,7 +48,7 @@
                       "doc/bluetui.texi"))))))
     (native-inputs (list pkg-config texinfo))
     (inputs (list dbus))
-    (home-page "https://github.com/UnbreakableMJ/bluetui")
+    (home-page "https://github.com/Spacecraft-Software/bluetui")
     (synopsis "Manage Bluetooth on Linux")
     (description
      "bluetui manages Bluetooth adapters and devices through BlueZ.  It has a
