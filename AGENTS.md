@@ -25,8 +25,11 @@ open an issue or pull request there, or otherwise offer changes to it.
 ## Build / test / lint
 
 `./tools/check.sh` runs every check and is the gate before each commit. GitHub Actions
-is turned off for this repository, so nothing else catches a mistake. `cargo test`
-alone skips `bluetui-core`.
+runs the same command on every pull request and every push to `spacecraft`
+(`.github/workflows/ci.yaml`); merge only when it passes. Pin actions to a commit.
+Upstream's `release.yaml` is deleted on purpose, because it publishes a release for
+every `v*` tag: keep it deleted when merging upstream. `cargo test` alone skips
+`bluetui-core`.
 
 ```sh
 ./tools/check.sh
