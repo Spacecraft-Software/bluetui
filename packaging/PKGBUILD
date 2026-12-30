@@ -7,19 +7,19 @@
 # the Info directory.
 
 pkgname=bluetui
-pkgver=0.9.0
+pkgver=0.9.1
 pkgrel=1
 pkgdesc="Manage Bluetooth on Linux from a full-screen interface, a command line or scripts"
 arch=('x86_64' 'aarch64')
 url="https://github.com/Spacecraft-Software/bluetui"
 license=('GPL-3.0-only')
-depends=('bluez' 'gcc-libs' 'glibc')
+depends=('bluez' 'glibc' 'libgcc')
 makedepends=('cargo' 'pkgconf' 'texinfo')
 # makepkg would compile the bundled C library for GCC's link-time optimization,
 # which Rust's linker cannot read. Cargo.toml turns on Rust's own.
 options=('!lto')
 source=("$url/releases/download/spacecraft-v$pkgver/$pkgname-$pkgver.tar.gz")
-sha256sums=('dbea9e9eff2fe4926b8ec25907ec80499262dae8c75575cab8e3cbb179841125')
+sha256sums=('11d7d801e118de6dd5a56a4cb3d337489340cc7abead6a88116272b1d48d6c63')
 
 build() {
     cd "$pkgname-$pkgver"

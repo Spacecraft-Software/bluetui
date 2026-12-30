@@ -8,7 +8,7 @@ SPDX-License-Identifier: CC-BY-SA-4.0
 Changes in the Spacecraft Software fork of `bluetui`. Upstream's own release
 notes are in `Release.md`.
 
-## Unreleased
+## 0.9.1 — 2026-12-30
 
 ### Changed
 

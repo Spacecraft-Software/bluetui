@@ -677,7 +677,7 @@ dependencies = [
 
 [[package]]
 name = "bluetui"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -703,7 +703,7 @@ dependencies = [
 
 [[package]]
 name = "bluetui-core"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "anyhow",
  "bluer",

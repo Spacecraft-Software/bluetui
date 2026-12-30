@@ -3,7 +3,7 @@
 
 [package]
 name = "bluetui-core"
-version = "0.9.0"
+version = "0.9.1"
 description = "Front-end-agnostic BlueZ domain model and palette shared by the bluetui TUI/CLI and the Beacon GUI"
 authors.workspace = true
 license.workspace = true

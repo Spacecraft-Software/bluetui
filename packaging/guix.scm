@@ -17,7 +17,7 @@
 (define-public bluetui
   (package
     (name "bluetui")
-    (version "0.9.0")
+    (version "0.9.1")
     (source
      (origin
        (method url-fetch)
@@ -25,7 +25,7 @@
                            "/releases/download/spacecraft-v" version
                            "/bluetui-" version ".tar.gz"))
        (sha256
-        (base32 "098ihiwv3jz3p357amf7x3d654j9h3n0fnf2irmr5r1gzyg9xsnv"))))
+        (base32 "0qvcipab2wk22646mbdygb6414s86z9v6k3alpanvphqw40ximqi"))))
     (build-system cargo-build-system)
     (arguments
      (list

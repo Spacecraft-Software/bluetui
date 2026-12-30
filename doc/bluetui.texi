@@ -6,8 +6,8 @@
 @documentlanguage en
 @c %**end of header
 
-@set VERSION 0.9.0
-@set UPDATED 2026-12-29
+@set VERSION 0.9.1
+@set UPDATED 2026-12-30
 
 @copying
 This manual is for bluetui (version @value{VERSION}), a dual-mode command-line
