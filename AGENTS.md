@@ -28,8 +28,8 @@ open an issue or pull request there, or otherwise offer changes to it.
 runs the same command on every pull request and every push to `spacecraft`
 (`.github/workflows/ci.yaml`); merge only when it passes. Pin actions to a commit.
 Upstream's `release.yaml` is deleted on purpose, because it publishes a release for
-every `v*` tag: keep it deleted when merging upstream. The "Release" workflow is also
-disabled on GitHub, because upstream's tags contain their own copy of the file.
+every `v*` tag: keep it deleted when merging upstream. Upstream's tags contain
+their own copy of the file, so a rule on GitHub refuses new tags that start with `v`.
 `cargo test` alone skips `bluetui-core`.
 
 ```sh

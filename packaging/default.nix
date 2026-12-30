@@ -14,11 +14,11 @@
 }:
 rustPlatform.buildRustPackage rec {
   pname = "bluetui";
-  version = "0.9.0";
+  version = "0.9.1";
 
   src = fetchurl {
     url = "https://github.com/Spacecraft-Software/bluetui/releases/download/spacecraft-v${version}/bluetui-${version}.tar.gz";
-    sha256 = "dbea9e9eff2fe4926b8ec25907ec80499262dae8c75575cab8e3cbb179841125";
+    sha256 = "11d7d801e118de6dd5a56a4cb3d337489340cc7abead6a88116272b1d48d6c63";
   };
   # The archive contains every dependency.
   cargoVendorDir = "vendor";
